@@ -27,7 +27,7 @@ from typing import Optional
 from urllib.parse import quote
 
 import aiohttp
-import aiosqlite
+import tursodb as aiosqlite
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
