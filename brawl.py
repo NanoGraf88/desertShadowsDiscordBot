@@ -1580,7 +1580,7 @@ class BrawlCog(commands.Cog):
                 pass
 
         try:
-            data = await build_card_bytes(p, club_badge_id=badge_id)
+            data = await build_card_bytes(p, club_badge_id=badge_id, battle_stats=battle_stats)
         except Exception:
             log.exception("Profile card render failed")
             data = None

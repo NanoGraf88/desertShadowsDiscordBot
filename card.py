@@ -333,7 +333,7 @@ def pick_brawler(p: dict, name: Optional[str] = None) -> Optional[dict]:
     return max(bs, key=lambda b: (b.get("trophies", 0), b.get("highestTrophies", 0)))
 
 
-def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optional[str]) -> bytes:
+def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optional[str], battle_stats: Optional[dict] = None,) -> bytes:
     W, H = CANVAS
     bid = brawler["id"] if brawler else 0
 
@@ -440,6 +440,9 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
     bs = p.get("brawlers", [])
     nb = len(bs)
     owned = f"{nb}/{TOTAL_BRAWLERS}" if TOTAL_BRAWLERS else f"{nb}"
+    stats = battle_stats or {}
+    battles_tracked = int(stats.get("battles_tracked", 0) or 0)
+    win_rate = float(stats.get("win_rate", 0.0) or 0.0)
     cells = [
         ("Trophies", n(p.get("trophies", 0)), "trophy"),
         ("Highest", n(p.get("highestTrophies", 0)), "highest"),
@@ -452,9 +455,9 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
         ("Star Powers", f"{sum(len(b.get('starPowers', [])) for b in bs)}/{2 * nb}", "starpower"),
         ("Gadgets", f"{sum(len(b.get('gadgets', [])) for b in bs)}/{2 * nb}", "gadget"),
         ("Gears", f"{sum(len(b.get('gears', [])) for b in bs)}/{6 * nb}", "gear"),
-        ("Hypercharges", n(sum(len(b.get("hyperCharges", [])) for b in bs)), "hypercharge"),
-        ("Prestige", n(p.get("totalPrestigeLevel", 0)), "prestige"),
-        ("Level", n(p.get("expLevel", 0)), "level"),
+        ("Hypercharges", f"{sum(len(b.get('hyperCharges', [])) for b in bs)}/{nb}", "hypercharge"),
+        ("Battles Tracked", n(battles_tracked), "battlesTracked"),
+        ("Win Rate", f"{win_rate:.1f}%", "winrate"),
     ]
     col_x = [(40, 230), (265, 460)]   # plate x-range per column
     top0, pitch = 238, 48
@@ -485,9 +488,13 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
     return out.getvalue()
 
 
-async def build_card_bytes(p: dict, brawler_name: Optional[str] = None,
-                           background: Optional[str] = None,
-                           club_badge_id: Optional[int] = None) -> bytes:
+async def build_card_bytes(
+    p: dict,
+    brawler_name: Optional[str] = None,
+    background: Optional[str] = None,
+    club_badge_id: Optional[int] = None,
+    battle_stats: Optional[dict] = None,
+) -> bytes:
     brawler = pick_brawler(p, brawler_name)
     icon_id = (p.get("icon") or {}).get("id")
     # the player endpoint has no badge id; pass it in (from the club endpoint) to show the badge
@@ -514,15 +521,23 @@ async def build_card_bytes(p: dict, brawler_name: Optional[str] = None,
         "brawler": model,
         "brawler_prestige": prestige_img,
     }
-    return await asyncio.to_thread(render_sync, p, brawler, images, background)
+    
+    return await asyncio.to_thread(
+        render_sync, p, brawler, images, background, battle_stats
+    )
 
-
-async def build_card_file(p: dict, brawler_name: Optional[str] = None,
-                          background: Optional[str] = None,
-                          club_badge_id: Optional[int] = None) -> Optional[discord.File]:
+async def build_card_file(
+    p: dict,
+    brawler_name: Optional[str] = None,
+    background: Optional[str] = None,
+    club_badge_id: Optional[int] = None,
+    battle_stats: Optional[dict] = None,
+) -> Optional[discord.File]:
     """Returns a discord.File named profile_card.png, or None if rendering failed."""
     try:
-        data = await build_card_bytes(p, brawler_name, background, club_badge_id)
+        data = await build_card_bytes(
+            p, brawler_name, background, club_badge_id, battle_stats
+        )
     except Exception:
         log.exception("Profile card render failed")
         return None
@@ -562,6 +577,10 @@ class CardCog(commands.Cog):
             ptag = row[0]
         try:
             p = await core.get_player(ptag)
+            try:
+                battle_stats = await core.sync_player_battles(p)
+            except brawl.BrawlAPIError:
+                battle_stats = None
         except brawl.BrawlAPIError as e:
             return await interaction.followup.send(f"❌ {e.message}")
         badge_id = None
@@ -571,7 +590,7 @@ class CardCog(commands.Cog):
                 badge_id = (await core.get_club(club_tag)).get("badgeId")
             except Exception:
                 pass
-        file = await build_card_file(p, brawler, background, badge_id)
+        file = await build_card_file(p, brawler, background, badge_id, battle_stats)
         if not file:
             return await interaction.followup.send("❌ Couldn't generate the image. Check the bot's logs.")
         await interaction.followup.send(file=file)

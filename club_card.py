@@ -135,7 +135,7 @@ def render_club_sync(
         ("Trophies", n(trophies), ["club_trophy", "clubTrophies"]),
         ("Members", f"{member_count} / 30", ["members", "brawlers"]),
         ("Type", club_type, ["info", "info"]),
-        ("Required", n(req_trophies), ["required", "news"]),
+        ("Required", n(req_trophies), ["requiredTrophies", "requiredTrophies"]),
         ("Average", n(avg_trophies), ["trophy", "trophy"]),
         ("Mega Pig", "-", ["megapig", "megapig"]),
     ]
