@@ -1561,12 +1561,173 @@ class BrawlCog(commands.Cog):
                     raise
                 await asyncio.sleep(1)
 
+    @app_commands.command(name="club", description="Show Brawl Stars club statistics")
+    @app_commands.describe(tag="Club tag, e.g. #2VGVVR9C (defaults to your verified club)")
+    async def club(self, interaction: discord.Interaction, tag: Optional[str] = None):
+        await interaction.response.defer(thinking=True)
+
+        # 1. Resolve club tag (explicit tag -> linked player's club -> default club)
+        if tag:
+            ctag = normalize_tag(tag)
+            if not ctag:
+                return await self.send_error(interaction, "❌ Invalid club tag format.")
+        else:
+            row = await self.get_link(interaction.user.id)
+            club_tag = None
+            if row:
+                try:
+                    player = await self.get_player(row[0])
+                    club_tag = ((player.get("club") or {}).get("tag") or "").upper() or None
+                except BrawlAPIError:
+                    club_tag = None
+            if not club_tag and self.clubs:
+                club_tag = next(iter(self.clubs.keys()))
+            if not club_tag:
+                return await self.send_error(
+                    interaction,
+                    "No club tag provided and you aren't in a linked/configured club. Pass a `tag` like `#2VGVVR9C`."
+                )
+            ctag = club_tag
+
+        # 2. Fetch club details + member list
+        try:
+            club, members = await self.fetch_club_with_members(ctag)
+        except BrawlAPIError as e:
+            return await self.send_error(interaction, f"❌ {e.message}")
+
+        # 3. Fetch application emojis
+        app_emojis = {}
+        if hasattr(self.bot, "fetch_application_emojis"):
+            try:
+                for e in await self.bot.fetch_application_emojis():
+                    app_emojis[e.name] = str(e)
+            except discord.HTTPException:
+                pass
+
+        def get_emoji(name: str, fallback: str = "") -> str:
+            return app_emojis.get(name, fallback)
+
+        # 4. Compute club stats
+        club_name = club.get("name", "Unknown Club")
+        clean_club_tag = ctag.lstrip("#")
+        club_link = f"https://brawlify.com/club/{clean_club_tag}"
+
+        trophies = club.get("trophies", 0)
+        member_count = len(members)
+        avg_trophies = round(trophies / member_count) if member_count > 0 else 0
+
+        member_trophies = [m.get("trophies", 0) for m in members if isinstance(m.get("trophies"), (int, float))]
+        min_trophies = min(member_trophies) if member_trophies else 0
+        max_trophies = max(member_trophies) if member_trophies else 0
+
+        pres = next((m for m in members if str(m.get("role", "")).lower() == "president"), None)
+        if pres:
+            pres_name = discord.utils.escape_markdown(str(pres.get("name", "?"))).replace("[", "\\[").replace("]", "\\]")
+            pres_tag = normalize_tag(str(pres.get("tag", "")))
+            if pres_tag:
+                president_display = f"[{pres_name}](https://brawlify.com/stats/profile/{pres_tag.lstrip('#')})"
+            else:
+                president_display = f"**{pres_name}**"
+        else:
+            president_display = "Unknown"
+            
+        vp_count = sum(1 for m in members if str(m.get("role", "")).lower() == "vicepresident")
+        senior_count = sum(1 for m in members if str(m.get("role", "")).lower() == "senior")
+
+        req_trophies = club.get("requiredTrophies", 0)
+        club_type = CLUB_TYPE_NAMES.get(club.get("type", ""), club.get("type") or "Unknown")
+
+        import textwrap
+
+        def _wrapped_code_block(text: str, width: int = 34, max_chars: int = 800) -> str:
+            cleaned = (text or "No description.").replace("```", "'" * 3)[:max_chars]
+            wrapped_lines = []
+            for line in cleaned.splitlines() or [""]:
+                wrapped_lines.extend(textwrap.wrap(line, width=width, break_long_words=True, break_on_hyphens=False) or [""])
+            return "```\n" + "\n".join(wrapped_lines) + "\n```"
+
+        desc_block = _wrapped_code_block(club.get("description", ""), width=34)
+
+        # Emoji names
+        club_trophies_ico = get_emoji("clubTrophies", "🏆")
+        trophy_ico = get_emoji("icon_trophy", "🏆")
+        required_trophies_ico = get_emoji("requiredTrophies", "🏆")
+        club_type_ico = get_emoji("type", "🔒")
+        location_ico = get_emoji("location", "🏙️")
+        members_ico = get_emoji("members", "👥")
+        vp_ico = get_emoji("vicePresidents", "⭐")
+        senior_ico = get_emoji("seniors", "🔰")
+
+        lines = [
+            f"**[{club_name} ({ctag})]({club_link})**",
+            "",
+            "**Trophies**",
+            f"> {club_trophies_ico} `{trophies:,}` **Average** {trophy_ico} `{avg_trophies:,}`",
+            "",
+            "**Trophy Range**",
+            f"> {trophy_ico} `{min_trophies:,}` - `{max_trophies:,}`",
+            "",
+            "**President**",
+            f"> {president_display}",
+            "",
+            "**Required Trophies**",
+            f"> {required_trophies_ico} `{req_trophies:,}`",
+            "",
+            "**Type**",
+            f"> {club_type_ico} `{club_type}` {location_ico} 🇺🇸",
+            "",
+            "**Members**",
+            f"> {members_ico} `{member_count}/30`",
+            f"> {vp_ico} **Vice-Presidents** `{vp_count}`",
+            f"> {senior_ico} **Seniors** `{senior_count}`",
+            "",
+            "**Description**",
+            desc_block,
+        ]
+
+        embed = discord.Embed(
+            description="\n".join(lines),
+            color=discord.Color.from_str("#2B2D31"),
+        )
+
+        raw_badge_id = club.get("badgeId")
+        if raw_badge_id:
+            badge_id = int(raw_badge_id) & 0xFFFFFFFF
+            if badge_id:
+                embed.set_thumbnail(url=f"https://cdn.brawlify.com/club-badges/regular/{badge_id}.png")
+
+        from club_card import build_club_card_bytes
+
+        card_bytes = await build_club_card_bytes(self, club, members)
+        if card_bytes:
+            embed.set_image(url="attachment://club_card.png")
+
+        for attempt in range(3):
+            try:
+                if card_bytes:
+                    await interaction.followup.send(
+                        embed=embed,
+                        file=discord.File(io.BytesIO(card_bytes), filename="club_card.png"),
+                    )
+                else:
+                    await interaction.followup.send(embed=embed)
+                break
+            except discord.HTTPException as e:
+                if "thumbnail" in str(e).lower() and embed.thumbnail:
+                    embed.set_thumbnail(url=discord.Embed.Empty)
+                    continue
+                raise
+            except aiohttp.ClientOSError:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(1)
+
     async def send_error(self, interaction: discord.Interaction, message: str):
         """Send a message only the command user can see, even after a public defer()."""
         try:
             if interaction.response.is_done():
                 try:
-                    await interaction.delete_original_response()   # remove the public "thinking..." message
+                    await interaction.delete_original_response()
                 except discord.HTTPException:
                     pass
                 await interaction.followup.send(message, ephemeral=True)
@@ -1586,3 +1747,4 @@ async def setup(bot: commands.Bot):
     bot.add_view(VerifyPanelView(cog))
     bot.add_view(ApprovalView(cog))
     await bot.load_extension("card")
+    await bot.load_extension("club_card")
