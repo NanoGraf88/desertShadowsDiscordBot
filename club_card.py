@@ -373,6 +373,11 @@ class ClubCardCog(commands.Cog):
                 return await core.send_error(interaction, "❌ Invalid club tag format.")
         else:
             row = await core.get_link(interaction.user.id)
+            if not row:
+                return await interaction.followup.send(
+                    "You haven't verified an account yet. Use `/verify` first.",
+                    ephemeral=True,
+                )
             club_tag = None
             if row:
                 try:
