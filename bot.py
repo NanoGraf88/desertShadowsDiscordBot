@@ -38,6 +38,11 @@ intents.guilds = True
 
 bot = commands.Bot(command_prefix='!', intents=intents)
 
+# Load the Brawl Stars verification / role-sync extension (brawl.py)
+@bot.event
+async def setup_hook():
+    await bot.load_extension("brawl")
+
 # Server whitelist
 ALLOWED_GUILD_ID = 1343366735478132838
 
@@ -513,7 +518,6 @@ async def on_member_update(before, after):
 @app_commands.default_permissions(administrator=True)
 async def embed_command(interaction: discord.Interaction, title: str, description: str, color: str = "#0099ff"):
     try:
-        # Convert hex color to discord.Color
         color_int = int(color.replace("#", ""), 16)
         embed = discord.Embed(
             title=title,
@@ -522,10 +526,20 @@ async def embed_command(interaction: discord.Interaction, title: str, descriptio
             timestamp=discord.utils.utcnow()
         )
         embed.set_footer(text=f'Created by {interaction.user}')
-        
-        await interaction.response.send_message(embed=embed)
+
+        if interaction.response.is_done():
+            await interaction.followup.send(embed=embed)
+        else:
+            await interaction.response.send_message(embed=embed)
     except Exception as e:
-        await interaction.response.send_message(f'❌ Error creating embed: {e}', ephemeral=True)
+        msg = f'❌ Error creating embed: {e}'
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(msg, ephemeral=True)
+            else:
+                await interaction.response.send_message(msg, ephemeral=True)
+        except discord.HTTPException:
+            pass
 
 # ===== SLASH COMMAND: TIMEZONE REACTION ROLES =====
 @bot.tree.command(name="timezoneroles", description="Create a persistent timezone reaction role menu")
