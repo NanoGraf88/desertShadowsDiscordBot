@@ -32,6 +32,13 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from yarl import URL
+from battle_tracker import (
+    get_club_battle_stats,
+    get_player_battle_stats,
+    record_battles,
+    sync_club_membership,
+    normalize_tag,
+)
 
 log = logging.getLogger("brawl")
 
@@ -145,12 +152,11 @@ CLUB_TYPE_NAMES = {"open": "Open", "inviteOnly": "Invite only", "closed": "Close
 FAME_TIERS = ["global", "lunar", "martian", "saturnal", "solar", "meteoric", "alien", "starr force"]
 FAME_SUB = {"I": 1, "II": 2, "III": 3}
 
-def normalize_tag(raw: str) -> Optional[str]:
-    """'#2pp', '2PP', ' 2OO ' -> '#2PP' (letter O is auto-corrected to zero). None if invalid."""
-    t = raw.strip().upper().replace("O", "0").lstrip("#")
-    if not t or any(c not in TAG_CHARS for c in t):
-        return None
-    return "#" + t
+BATTLELOG_CACHE_SECONDS = 300
+
+def fmt_delta(val: int) -> str:
+    n = int(val or 0)
+    return f"+{n:,}" if n > 0 else f"{n:,}"
 
 
 def looks_like_code(name: str) -> bool:
@@ -351,6 +357,7 @@ class BrawlCog(commands.Cog):
         self.pending: dict = {}  # discord_id -> {"tag", "code", "expires"}
         self._club_cache: dict = {}
         self._club_lock = asyncio.Lock()
+        self._battlelog_synced_at: dict[str, float] = {}
         self.clubs = {}
         for k, v in CLUBS.items():
             nt = normalize_tag(k)
@@ -1023,6 +1030,36 @@ class BrawlCog(commands.Cog):
     async def _before_club_logs(self):
         await self.bot.wait_until_ready()
 
+    async def sync_tag_battles(self, player_tag: str, club_tag: Optional[str]) -> dict:
+        ptag = normalize_tag(player_tag)
+        if not ptag:
+            return await get_player_battle_stats(DB_PATH, "")
+        ctag = normalize_tag(club_tag) if club_tag else None
+        await sync_club_membership(DB_PATH, ptag, ctag)
+        items = await self.get_battlelog(ptag)
+        await record_battles(DB_PATH, ptag, items, fallback_club_tag=ctag)
+        return await get_player_battle_stats(DB_PATH, ptag)
+
+    async def get_battlelog(self, tag: str) -> list[dict]:
+        try:
+            data = await self._get(f"/players/{quote(tag, safe='')}/battlelog")
+        except BrawlAPIError as e:
+            if e.status == 404:
+                return []
+            raise
+        items = data.get("items")
+        return items if isinstance(items, list) else []
+
+    async def sync_player_battles(self, player: dict) -> dict:
+        ptag = normalize_tag(player.get("tag", ""))
+        club_tag = normalize_tag(((player.get("club") or {}).get("tag")) or "") or None
+        if not ptag:
+            return await get_player_battle_stats(DB_PATH, "")
+        await sync_club_membership(DB_PATH, ptag, club_tag)
+        items = await self.get_battlelog(ptag)
+        await record_battles(DB_PATH, ptag, items, fallback_club_tag=club_tag)
+        return await get_player_battle_stats(DB_PATH, ptag)
+
     @app_commands.command(name="clublogtest", description="Admin: post sample club log messages to preview them")
     @app_commands.default_permissions(administrator=True)
     async def clublogtest(self, interaction: discord.Interaction):
@@ -1355,6 +1392,10 @@ class BrawlCog(commands.Cog):
         # 2. Fetch player data from API
         try:
             p = await self.get_player(ptag)
+            try:
+                battle_stats = await self.sync_player_battles(p)
+            except BrawlAPIError:
+                battle_stats = await get_player_battle_stats(DB_PATH, ptag)
         except BrawlAPIError as e:
             return await interaction.followup.send(f"❌ {e.message}")
 
@@ -1483,10 +1524,10 @@ class BrawlCog(commands.Cog):
             "**Trophies**",
             f"> {trophy_ico} `{trophies:,}/{highest_trophies:,}` **Average** {trophy_ico} `{avg_trophies}`",
             "",
-            # "**Trophy Progression**",
-            # "> *Today* `+` *Week* `+` *Season* `+`",
-            # f"> {last_season_ico} `+`",
-            # "",
+            "**Trophy Progression**",
+            f"> **Today** `{fmt_delta(battle_stats['trophies_today'])}`  **Week** `{fmt_delta(battle_stats['trophies_week'])}`  **Season** `{fmt_delta(battle_stats['trophies_season'])}`",
+            f"> {last_season_ico} `{fmt_delta(battle_stats['trophies_last_season'])}`",
+            "",
             "**Total Prestige**",
             f"> {prestige_ico} `{total_prestige}`",
             "",
@@ -1589,9 +1630,34 @@ class BrawlCog(commands.Cog):
                 )
             ctag = club_tag
 
-        # 2. Fetch club details + member list
+        # 2. Fetch club details + member list and sync battlelogs for all members (with TTL cache)
         try:
             club, members = await self.fetch_club_with_members(ctag)
+            member_count = len(members)
+
+            sem = asyncio.Semaphore(5)
+            now_mono = time.monotonic()
+
+            async def _sync_member(m: dict):
+                m_tag = normalize_tag(str(m.get("tag", "")))
+                if not m_tag:
+                    return
+                await sync_club_membership(DB_PATH, m_tag, ctag)
+                last_sync = self._battlelog_synced_at.get(m_tag, 0.0)
+                if now_mono - last_sync < BATTLELOG_CACHE_SECONDS:
+                    return
+                async with sem:
+                    try:
+                        items = await self.get_battlelog(m_tag)
+                        await record_battles(DB_PATH, m_tag, items, fallback_club_tag=ctag)
+                        self._battlelog_synced_at[m_tag] = time.monotonic()
+                    except BrawlAPIError as e:
+                        if e.status in (401, 403, 429, 503):
+                            raise
+                        log.debug("Battlelog sync skipped for %s: %s", m_tag, e.message)
+
+            await asyncio.gather(*(_sync_member(m) for m in members))
+            club_battle_stats = await get_club_battle_stats(DB_PATH, ctag, member_count=member_count)
         except BrawlAPIError as e:
             return await self.send_error(interaction, f"❌ {e.message}")
 
@@ -1657,6 +1723,7 @@ class BrawlCog(commands.Cog):
         members_ico = get_emoji("members", "👥")
         vp_ico = get_emoji("vicePresidents", "⭐")
         senior_ico = get_emoji("seniors", "🔰")
+        matches_played_ico = get_emoji("matchesPlayed", "🎮")
 
         lines = [
             f"**[{club_name} ({ctag})]({club_link})**",
@@ -1680,6 +1747,12 @@ class BrawlCog(commands.Cog):
             f"> {members_ico} `{member_count}/30`",
             f"> {vp_ico} **Vice-Presidents** `{vp_count}`",
             f"> {senior_ico} **Seniors** `{senior_count}`",
+            "",
+            "**Average Matches played**",
+            f"> {matches_played_ico} **T** `{club_battle_stats['avg_matches_today']:.1f}` |** W** `{club_battle_stats['avg_matches_week']:.1f}` |** S** `{club_battle_stats['avg_matches_season']:.1f}`",
+            "",
+            "**Trophy Progression**",
+            f"> **Today** `{fmt_delta(club_battle_stats['trophies_today'])}` **Week** `{fmt_delta(club_battle_stats['trophies_week'])}` **Season** `{fmt_delta(club_battle_stats['trophies_season'])}`",
             "",
             "**Description**",
             desc_block,

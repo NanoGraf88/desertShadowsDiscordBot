@@ -9,6 +9,9 @@ from flask import Flask
 # Load environment variables
 load_dotenv()
 
+from battle_tracker import init_battle_tables
+from brawl import DB_PATH
+
 # Create Flask app for health checks (for Render.com)
 app = Flask(__name__)
 
@@ -39,9 +42,12 @@ intents.guilds = True
 bot = commands.Bot(command_prefix='!', intents=intents)
 
 # Load the Brawl Stars verification / role-sync extension (brawl.py)
-@bot.event
 async def setup_hook():
     await bot.load_extension("brawl")
+    await init_battle_tables(DB_PATH)
+    await bot.tree.sync()
+
+bot.setup_hook = setup_hook
 
 # Server whitelist
 ALLOWED_GUILD_ID = 1343366735478132838
@@ -246,18 +252,16 @@ class PersistentAgeRoleView(discord.ui.View):
 # ===== BOT READY EVENT =====
 @bot.event
 async def on_ready():
-    print(f'✅ Bot is online as {bot.user}')
-    
+    if getattr(bot, "_ready_initialized", False):
+        return
+    bot._ready_initialized = True
+
+    print(f"✅ Bot is online as {bot.user}")
+
     # Register all persistent views so they work after bot restarts
     bot.add_view(PersistentRoleSelectView())
     bot.add_view(PersistentQRCodeRoleView())
     bot.add_view(PersistentAgeRoleView())
-    
-    try:
-        synced = await bot.tree.sync()
-        print(f'✅ Synced {len(synced)} slash commands')
-    except Exception as e:
-        print(f'Error syncing commands: {e}')
 
 # ===== AUTO-ASSIGN ROLES ON MEMBER JOIN =====
 @bot.event
