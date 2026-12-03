@@ -753,6 +753,22 @@ class BrawlCog(commands.Cog):
         await self.log(f"✅ {member} (`{member.id}`) verified as {player['name']} {tag}. "
                        f"Added: {', '.join(added) or 'none'}")
 
+        channel = self.bot.get_channel(SYNC_LOG_CHANNEL_ID or LOG_CHANNEL_ID)
+        if channel:
+            safe = discord.utils.escape_markdown(player["name"]).replace("[", "\\[").replace("]", "\\]")
+            embed = discord.Embed(
+                title="Verification completed.",
+                description=(f"Successfully linked the Brawl Stars account "
+                             f"[{safe}](https://brawlify.com/stats/profile/{tag.lstrip('#')}) "
+                             f"to {member.mention}'s Discord account."),
+                color=discord.Color.from_str("#57F287"),
+                timestamp=discord.utils.utcnow(),
+            )
+            try:
+                await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            except discord.HTTPException:
+                pass
+
     # ---- staff approval flow -------------------------------------------
     async def submit_request(self, interaction: discord.Interaction, player: dict):
         channel = self.bot.get_channel(APPROVAL_CHANNEL_ID or LOG_CHANNEL_ID)
