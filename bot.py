@@ -509,7 +509,7 @@ async def on_member_update(before, after):
                 print(f'  ❌ Error logging role remove: {e}')
 
 # ===== SLASH COMMAND: CREATE EMBED =====
-@bot.tree.command(name="embed", description="Create a custom embed")
+@bot.tree.command(name="embed", description="Admin: Create a custom embed")
 @app_commands.describe(
     title="Embed title",
     description="Embed description",
@@ -542,7 +542,7 @@ async def embed_command(interaction: discord.Interaction, title: str, descriptio
             pass
 
 # ===== SLASH COMMAND: TIMEZONE REACTION ROLES =====
-@bot.tree.command(name="timezoneroles", description="Create a persistent timezone reaction role menu")
+@bot.tree.command(name="timezoneroles", description="Admin: Create a persistent timezone reaction role menu")
 @app_commands.describe(title="Menu title")
 @app_commands.default_permissions(administrator=True)
 async def timezoneroles_command(interaction: discord.Interaction, title: str):
@@ -558,7 +558,7 @@ async def timezoneroles_command(interaction: discord.Interaction, title: str):
     await interaction.response.send_message(embed=embed, view=view)
 
 # ===== SLASH COMMAND: NOTIFICATION REACTION ROLES =====
-@bot.tree.command(name="notificationroles", description="Create a persistent notification role menu")
+@bot.tree.command(name="notificationroles", description="Admin: Create a persistent notification role menu")
 @app_commands.describe(title="Menu title")
 @app_commands.default_permissions(administrator=True)
 async def notificationroles_command(interaction: discord.Interaction, title: str = "Notification Roles"):
@@ -574,7 +574,7 @@ async def notificationroles_command(interaction: discord.Interaction, title: str
     await interaction.response.send_message(embed=embed, view=view)
 
 # ===== SLASH COMMAND: AGE REACTION ROLES =====
-@bot.tree.command(name="ageroles", description="Create a persistent age role menu")
+@bot.tree.command(name="ageroles", description="Admin: Create a persistent age role menu")
 @app_commands.describe(title="Menu title")
 @app_commands.default_permissions(administrator=True)
 async def ageroles_command(interaction: discord.Interaction, title: str = "Age Roles"):
@@ -590,7 +590,7 @@ async def ageroles_command(interaction: discord.Interaction, title: str = "Age R
     await interaction.response.send_message(embed=embed, view=view)
 
 # ===== SLASH COMMAND: SET LOG CHANNEL =====
-@bot.tree.command(name="setlogchannel", description="Set the channel for message logs")
+@bot.tree.command(name="setlogchannel", description="Admin: Set the channel for message logs")
 @app_commands.describe(channel="The log channel")
 @app_commands.default_permissions(administrator=True)
 async def setlogchannel_command(interaction: discord.Interaction, channel: discord.TextChannel):
@@ -598,7 +598,7 @@ async def setlogchannel_command(interaction: discord.Interaction, channel: disco
     await interaction.response.send_message(f'✅ Log channel set to {channel.mention}', ephemeral=True)
 
 # ===== SLASH COMMAND: SET AUTO ROLES =====
-@bot.tree.command(name="setautoroles", description="Set roles to auto-assign on member join")
+@bot.tree.command(name="setautoroles", description="Admin: Set roles to auto-assign on member join")
 @app_commands.describe(
     role1="First role",
     role2="Second role (optional)",

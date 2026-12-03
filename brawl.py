@@ -1117,7 +1117,7 @@ class BrawlCog(commands.Cog):
                 log.warning("Rejoin restore failed for %s: %s", member, e)
 
     # ---- slash commands ------------------------------------------------
-    @app_commands.command(name="verifypanel", description="Post the Brawl Stars verification panel here")
+    @app_commands.command(name="verifypanel", description="Admin: Post the Brawl Stars verification panel here")
     @app_commands.default_permissions(administrator=True)
     async def verifypanel(self, interaction: discord.Interaction):
         embed = discord.Embed(
