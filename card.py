@@ -38,6 +38,7 @@ log = logging.getLogger("card")
 # =====================================================================
 ASSETS = Path(__file__).parent / "assets"
 CANVAS = (1070, 600)
+PORTRAIT_CANVAS = (560, 1080)
 CDN = "https://cdn.brawlify.com"
 # Tried in this order; the first one that downloads is used (some brawlers have no "model")
 BRAWLER_IMAGE_URLS = [
@@ -48,7 +49,7 @@ BRAWLER_IMAGE_URLS = [
 PROFILE_ICON_URL = CDN + "/profile-icons/regular/{id}.png"
 CLUB_BADGE_URL = CDN + "/club-badges/regular/{id}.png"
 FAME_ICON_SIZE = 48
-FAME_ICON_POS = (16, 112)
+FAME_ICON_POS = (16, 120)
 FAME_TIERS = ["global", "lunar", "martian", "saturnal", "solar", "meteoric", "alien", "starr force"]
 FAME_SUB = {"I": 1, "II": 2, "III": 3}
 PLATE_ALPHA = 90          # darkness of the plates behind the stats (0 = invisible, 255 = solid black)
@@ -497,6 +498,169 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
     canvas.save(out, "PNG", optimize=True)
     return out.getvalue()
 
+def render_portrait_sync(
+    p: dict,
+    brawler: Optional[dict],
+    images: dict,
+    bg_choice: Optional[str],
+    battle_stats: Optional[dict] = None,
+) -> bytes:
+    W, H = PORTRAIT_CANVAS
+    bid = brawler["id"] if brawler else 0
+
+    # 1. Background
+    bg_path = pick_background(bid, bg_choice)
+    bg = load_local(bg_path) if bg_path else None
+    if bg:
+        canvas = cover(bg, PORTRAIT_CANVAS)
+    else:
+        canvas = Image.new("RGBA", PORTRAIT_CANVAS)
+        d = ImageDraw.Draw(canvas)
+        for y in range(H):
+            t = y / H
+            d.line(
+                [(0, y), (W, y)],
+                fill=(int(90 - 60 * t), int(20 + 10 * t), int(40 - 20 * t), 255),
+            )
+    draw = ImageDraw.Draw(canvas, "RGBA")
+
+    # 2. Top-left: profile icon, tag, name, club
+    pi = images.get("profile")
+    if pi:
+        pi = pi.resize((68, 68), Image.LANCZOS)
+        draw.rectangle((19, 19, 89, 89), fill=(0, 0, 0, 255))
+        canvas.alpha_composite(pi, (20, 20))
+    text(draw, (54, 98), p.get("tag", ""), 13, anchor="ma", stroke=2)
+    text(draw, (104, 20), p.get("name", "?"), 40, fill=parse_color(p.get("nameColor")), stroke=4)
+
+    club = p.get("club") or {}
+    if club.get("name"):
+        badge = images.get("club")
+        if badge:
+            canvas.alpha_composite(badge.resize((32, 32), Image.LANCZOS), (106, 70))
+        text(draw, (146 if badge else 106, 86), club["name"], 22, anchor="lm", stroke=3)
+
+    # Fame & prestige badges under the profile icon
+    fame_y = 122
+    fame_sz = 44
+    fame_name = fame_icon_name(p.get("fameTierName"))
+    fame_img = get_fame_icon(fame_name, fame_sz) if fame_name else None
+    if fame_img:
+        canvas.alpha_composite(fame_img, (20, fame_y))
+
+    prestige_ico = get_icon("prestige", fame_sz)
+    if prestige_ico:
+        px = 20 + fame_sz + 8 if fame_img else 20
+        canvas.alpha_composite(prestige_ico, (px, fame_y))
+        tp = p.get("totalPrestigeLevel")
+        if tp is not None:
+            text(draw, (px + fame_sz // 2, fame_y + fame_sz // 2), str(tp), 16, anchor="mm", stroke=2)
+
+    # 3. Battle card panel + 2x7 stats grid
+    px0, py0, px1, py1 = 20, 205 - 55, W - 20, 695 - 55
+    card_path = pick_battlecard(p)
+    panel = load_local(card_path) if card_path else None
+    if panel:
+        canvas.alpha_composite(panel.resize((px1 - px0, py1 - py0), Image.LANCZOS), (px0, py0))
+    else:
+        draw.rounded_rectangle(
+            (px0, py0, px1, py1),
+            radius=28,
+            fill=(150, 25, 35, 255),
+            outline=(0, 0, 0, 255),
+            width=5,
+        )
+
+    bs = p.get("brawlers", [])
+    nb = len(bs)
+    owned = f"{nb}/{TOTAL_BRAWLERS}" if TOTAL_BRAWLERS else f"{nb}"
+    stats = battle_stats or {}
+    battles_tracked = int(stats.get("battles_tracked", 0) or 0)
+    win_rate = float(stats.get("win_rate", 0.0) or 0.0)
+    cells = [
+        ("Trophies", n(p.get("trophies", 0)), "trophy"),
+        ("Highest", n(p.get("highestTrophies", 0)), "highest"),
+        ("Ranked", n(p.get("highestAllTimeRankedElo", p.get("rankedElo", 0))), "ranked"),
+        ("3 vs 3", n(p.get("3vs3Victories", 0)), "3v3"),
+        ("Solo", n(p.get("soloVictories", 0)), "solo"),
+        ("Duo", n(p.get("duoVictories", 0)), "duo"),
+        ("Brawlers", owned, "brawlers"),
+        ("Power 11", n(sum(1 for b in bs if b.get("power") == 11)), "power11"),
+        ("Star Powers", f"{sum(len(b.get('starPowers', [])) for b in bs)}/{2 * nb}", "starpower"),
+        ("Gadgets", f"{sum(len(b.get('gadgets', [])) for b in bs)}/{2 * nb}", "gadget"),
+        ("Gears", f"{sum(len(b.get('gears', [])) for b in bs)}/{6 * nb}", "gear"),
+        ("Hypercharges", f"{sum(len(b.get('hyperCharges', [])) for b in bs)}/{nb}", "hypercharge"),
+        ("Battles Tracked", n(battles_tracked), "battlesTracked"),
+        ("Win Rate", f"{win_rate:.1f}%", "winrate"),
+    ]
+
+    col_ranges = [(px0 + 18, px0 + (px1 - px0) // 2 - 8), (px0 + (px1 - px0) // 2 + 8, px1 - 18)]
+    top0, pitch = 229, 52  # row 1 anchored at y=229; tighten `pitch` as needed
+    best_rank = p.get("highestAllTimeRankedRank") or p.get("rankedRank") or 0
+    rank_img = get_rank_icon(int(best_rank), RANKED_ICON_SIZE)
+
+    for i, (label, value, icon_name) in enumerate(cells):
+        col, row = i % 2, i // 2
+        cx0, cx1 = col_ranges[col]
+        y = top0 + row * pitch
+        shade(canvas, (cx0, y + 14, cx1, y + 48), 10, PLATE_ALPHA)
+        paste_icon(canvas, icon_name, (cx0 + 4, y + 10), 42)
+        text_cx = cx0 + 48 + (cx1 - cx0 - 48) // 2
+        text(draw, (text_cx, y + 5), label, 15, anchor="ma", stroke=2)
+        text(draw, (text_cx, y + 23), value, 18, anchor="ma", stroke=1)
+        if label == "Ranked" and rank_img:
+            vw = draw.textlength(value, font=get_font(17))
+            rx = int(text_cx - vw / 2 - rank_img.width - 4)
+            ry = y + 23 + 8 - rank_img.height // 2
+            canvas.alpha_composite(rank_img, (rx, ry))
+
+    # 4. Featured brawler trophies + win streak bar (moves up with py1)
+    bar_y = py1 + 16
+    if brawler:
+        t_px0, t_px1 = 48, 345
+        t_py1 = bar_y + 38
+        shade(canvas, (t_px0, bar_y, t_px1, t_py1), 19, PLATE_ALPHA)
+        paste_icon(canvas, "trophy", (t_px0 - 18, bar_y - 4), 46)
+
+        b_prestige = images.get("brawler_prestige")
+        badge_w = 0
+        if b_prestige:
+            bp = b_prestige.copy()
+            bp.thumbnail((42, 42), Image.LANCZOS)
+            badge_w = bp.width
+            canvas.alpha_composite(bp, (t_px1 - badge_w - 6, bar_y + (38 - bp.height) // 2))
+
+        t_cx = (t_px0 + 28 + t_px1 - badge_w - 8) // 2
+        text(
+            draw,
+            (t_cx, bar_y + 19),
+            f"{n(brawler.get('trophies', 0))} ({n(brawler.get('highestTrophies', 0))})",
+            20,
+            anchor="mm",
+            stroke=2,
+        )
+
+    streak = max((b.get("maxWinStreak", 0) for b in bs), default=0)
+    paste_icon(canvas, "flame", (385, bar_y - 2), 42)
+    text(draw, (434, bar_y + 19), str(streak), 22, anchor="lm", stroke=2)
+
+    # 5. Featured brawler render at bottom
+    cx_model = W // 2
+    shade(canvas, (cx_model - 130, H - 56, cx_model + 130, H - 18), 18, 90)
+    model = images.get("brawler")
+    if model:
+        m = model.copy()
+        m.thumbnail((440, 320), Image.LANCZOS)
+        canvas.alpha_composite(m, (cx_model - m.width // 2, H - 24 - m.height))
+
+    # 6. Rounded outer corners
+    mask = Image.new("L", PORTRAIT_CANVAS, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=28, fill=255)
+    canvas.putalpha(mask)
+
+    out = io.BytesIO()
+    canvas.save(out, "PNG", optimize=True)
+    return out.getvalue()
 
 async def build_card_bytes(
     p: dict,
@@ -504,6 +668,7 @@ async def build_card_bytes(
     background: Optional[str] = None,
     club_badge_id: Optional[int] = None,
     battle_stats: Optional[dict] = None,
+    orientation: str = "landscape",
 ) -> bytes:
     brawler = pick_brawler(p, brawler_name)
     icon_id = (p.get("icon") or {}).get("id")
@@ -532,6 +697,11 @@ async def build_card_bytes(
         "brawler_prestige": prestige_img,
     }
     
+    if orientation == "portrait":
+        return await asyncio.to_thread(
+            render_portrait_sync, p, brawler, images, background, battle_stats
+        )
+
     return await asyncio.to_thread(
         render_sync, p, brawler, images, background, battle_stats
     )
@@ -619,6 +789,58 @@ class ImageModeSelect(discord.ui.Select):
             view=view,
         )
 
+ORIENTATION_EMOJIS: dict[str, str] = {
+    "landscape": "<:landscapeMode:1578520761914761281>",
+    "portrait": "<:portraitMode:1578520763957252117>",
+}
+
+ORIENTATION_STYLES: dict[str, discord.ButtonStyle] = {
+    "landscape": discord.ButtonStyle.success,
+    "portrait": discord.ButtonStyle.danger,
+}
+
+
+class OrientationButton(discord.ui.Button):
+    def __init__(self, orientation: str, active_orientation: str):
+        super().__init__(
+            emoji=ORIENTATION_EMOJIS.get(orientation),
+            style=ORIENTATION_STYLES.get(orientation, discord.ButtonStyle.secondary),
+            disabled=(orientation == active_orientation),
+        )
+        self.orientation = orientation
+
+    async def callback(self, interaction: discord.Interaction):
+        view: "ImageSwitcherView" = self.view  # type: ignore[assignment]
+        await interaction.response.defer()
+
+        view.clear_items()
+        await interaction.edit_original_response(content=None, view=view)
+
+        try:
+            file = await view.render_for_mode(
+                view.current_mode,
+                orientation=self.orientation,
+            )
+        except Exception:
+            log.exception(
+                "Failed switching orientation to %s for mode %s",
+                self.orientation,
+                view.current_mode,
+            )
+            view.rebuild_items()
+            await interaction.edit_original_response(content=None, view=view)
+            return await interaction.followup.send(
+                "❌ Couldn't generate that image right now.", ephemeral=True
+            )
+
+        view.orientation = self.orientation
+        view.rebuild_items()
+        await interaction.edit_original_response(
+            content=None,
+            attachments=[file],
+            view=view,
+        )
+
 
 class ImageSwitcherView(discord.ui.View):
     def __init__(
@@ -630,6 +852,7 @@ class ImageSwitcherView(discord.ui.View):
         club_badge_id: Optional[int],
         battle_stats: Optional[dict],
         initial_mode: str = "player",
+        initial_orientation: str = "landscape",
         timeout: float = 120.0,
     ):
         super().__init__(timeout=timeout)
@@ -640,16 +863,21 @@ class ImageSwitcherView(discord.ui.View):
         self.club_badge_id = club_badge_id
         self.battle_stats = battle_stats
         self.current_mode = initial_mode
+        self.orientation = initial_orientation
         self.message: Optional[discord.Message] = None
 
-        self.select = ImageModeSelect(initial_mode)
+        self.rebuild_items()
+
+    def rebuild_items(self) -> None:
+        self.clear_items()
+        self.select = ImageModeSelect(self.current_mode)
         self.add_item(self.select)
+        self.add_item(OrientationButton("landscape", self.orientation))
+        self.add_item(OrientationButton("portrait", self.orientation))
 
     def set_active_mode(self, mode: str) -> None:
         self.current_mode = mode
-        self.remove_item(self.select)
-        self.select = ImageModeSelect(mode)
-        self.add_item(self.select)
+        self.rebuild_items()
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
@@ -660,7 +888,13 @@ class ImageSwitcherView(discord.ui.View):
             return False
         return True
 
-    async def render_for_mode(self, mode: str) -> discord.File:
+    async def render_for_mode(
+        self,
+        mode: str,
+        orientation: Optional[str] = None,
+    ) -> discord.File:
+        orient = orientation or self.orientation
+
         if mode == "player":
             data = await build_card_bytes(
                 self.player_data,
@@ -668,8 +902,9 @@ class ImageSwitcherView(discord.ui.View):
                 background=self.background,
                 club_badge_id=self.club_badge_id,
                 battle_stats=self.battle_stats,
+                orientation=orient,
             )
-            return discord.File(io.BytesIO(data), filename="profile_card.png")
+            return discord.File(io.BytesIO(data), filename=f"profile_card_{orient}.png")
 
         if mode == "brawler":
             from brawler_card import build_brawler_card_bytes
@@ -677,8 +912,9 @@ class ImageSwitcherView(discord.ui.View):
             data = await build_brawler_card_bytes(
                 self.player_data,
                 battle_stats=self.battle_stats,
+                orientation=orient,
             )
-            return discord.File(io.BytesIO(data), filename="brawler_grid.png")
+            return discord.File(io.BytesIO(data), filename=f"brawler_grid_{orient}.png")
 
         if mode == "rank":
             from rank_card import build_rank_card_bytes
@@ -686,8 +922,9 @@ class ImageSwitcherView(discord.ui.View):
             data = await build_rank_card_bytes(
                 self.player_data,
                 battle_stats=self.battle_stats,
+                orientation=orient,
             )
-            return discord.File(io.BytesIO(data), filename="rank_card.png")
+            return discord.File(io.BytesIO(data), filename=f"rank_card_{orient}.png")
 
         raise ValueError(f"Unknown image mode: {mode}")
 

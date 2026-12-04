@@ -16,6 +16,8 @@ from brawler_card import (
     TILE_H,
     TILE_W,
     TOP_BAR_H,
+    PORTRAIT_GRID_COLS,
+    PORTRAIT_TOP_BAR_H,
     _count_prestiges,
     _draw_icon_pill,
     _get_fame_icon,
@@ -385,10 +387,247 @@ def render_rank_grid_sync(
     canvas.save(out, "PNG", optimize=True)
     return out.getvalue()
 
+def _draw_portrait_pill_row(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    pills: list[tuple[str, str, Optional[tuple]]],
+    x0: int,
+    x1: int,
+    y0: int,
+    pill_h: int = 34,
+    icon_size: int = 30,
+    gap: int = 6,
+) -> None:
+    if not pills:
+        return
+    avail_w = max(60, x1 - x0)
+    pw = max(56, (avail_w - gap * (len(pills) - 1)) // len(pills))
+    for idx, (icon_key, val, rank_info) in enumerate(pills):
+        px0 = x0 + idx * (pw + gap)
+        _draw_icon_pill(
+            canvas,
+            draw,
+            (px0, y0, px0 + pw, y0 + pill_h),
+            icon_key,
+            val,
+            icon_size=icon_size,
+            rank_info=rank_info,
+        )
+
+
+def render_rank_grid_portrait_sync(
+    p: dict,
+    images: dict,
+    battle_stats: Optional[dict] = None,
+) -> bytes:
+    p_tile_w = TILE_W
+    p_tile_h = TILE_H
+    p_gap_x = TILE_GAP_X
+    p_gap_y = TILE_GAP_Y
+    p_margin_x = MARGIN_X
+
+    W = 2 * p_margin_x + PORTRAIT_GRID_COLS * p_tile_w + (PORTRAIT_GRID_COLS - 1) * p_gap_x
+    brawlers = list(p.get("brawlers") or [])
+    brawlers.sort(
+        key=lambda b: (
+            -_brawler_bg_index(b),
+            -int(b.get("trophies") or 0),
+            b.get("name") or "",
+        )
+    )
+
+    rows = max(1, math.ceil(len(brawlers) / PORTRAIT_GRID_COLS))
+    H = PORTRAIT_TOP_BAR_H + rows * p_tile_h + max(0, rows - 1) * p_gap_y + BOTTOM_PAD
+    size = (W, H)
+
+    bg = _get_random_lobby_bg(W, H)
+    canvas = bg if bg is not None else Image.new("RGBA", size, (18, 16, 28, 255))
+    draw = ImageDraw.Draw(canvas)
+
+    # 1. Player profile icon + tag on far left
+    pi = images.get("profile")
+    icon_box_x = p_margin_x + 8
+    icon_y = 10
+    profile_sz = 96
+    if pi:
+        canvas.alpha_composite(
+            pi.resize((profile_sz, profile_sz), Image.LANCZOS),
+            (icon_box_x, icon_y),
+        )
+
+    tag_y = icon_y + profile_sz - 2
+    card.text(
+        draw,
+        (icon_box_x + profile_sz // 2, tag_y),
+        p.get("tag", ""),
+        14,
+        anchor="ma",
+        stroke=1,
+    )
+
+    # 2. Fame (top) & Prestige (bottom) stacked to the right of profile icon/tag
+    fp_x0 = icon_box_x + profile_sz + 8
+    fp_w = 56
+    fp_center_x = fp_x0 + fp_w // 2
+    badge_sz = 36
+
+    club_name = ((p.get("club") or {}).get("name") or "").strip()
+    title = f"{p.get('name', '?')} ({club_name})" if club_name else p.get("name", "?")
+    rows_x0 = fp_x0 + fp_w + 8
+    pills_x1 = W - p_margin_x - 8
+
+    card.text(
+        draw,
+        (fp_x0, 10),
+        title,
+        24,
+        fill=card.parse_color(p.get("nameColor")),
+        stroke=2,
+    )
+
+    fame_source = p.get("fameTierName") or p.get("fame")
+    fame_icon = _get_fame_icon(fame_source, badge_sz)
+    fame_cy = 62
+    if fame_icon:
+        canvas.alpha_composite(
+            fame_icon,
+            (fp_center_x - fame_icon.width // 2, fame_cy - fame_icon.height // 2),
+        )
+
+    prestige_count = _count_prestiges(p, brawlers, battle_stats)
+    prestige_icon = _get_prestige_icon(badge_sz)
+    prestige_cy = 104
+    if prestige_icon:
+        px = fp_center_x - prestige_icon.width // 2
+        py = prestige_cy - prestige_icon.height // 2
+        canvas.alpha_composite(prestige_icon, (px, py))
+        card.text(draw, (fp_center_x, prestige_cy), card.n(prestige_count), 14, anchor="mm", stroke=1)
+    else:
+        card.text(draw, (fp_center_x, prestige_cy), card.n(prestige_count), 14, anchor="mm", stroke=1)
+
+    # 3. Stat pills: rows 1 & 2 on the right; rows 3 & 4 start under profile/tag and continue right
+    nb = len(brawlers)
+    sps = sum(len(b.get("starPowers") or []) for b in brawlers)
+    gds = sum(len(b.get("gadgets") or []) for b in brawlers)
+    grs = sum(len(b.get("gears") or []) for b in brawlers)
+    hcs = sum(len(b.get("hyperCharges") or []) for b in brawlers)
+    streak = max((int(b.get("maxWinStreak") or 0) for b in brawlers), default=0)
+
+    buffies_unlocked = 0
+    for b in brawlers:
+        buffies_data = b.get("buffies")
+        if buffies_data and isinstance(buffies_data, dict):
+            buffies_unlocked += sum(1 for v in buffies_data.values() if v is True)
+
+    high_rank_id = (
+        p.get("highestAllTimeRankedRank")
+        if p.get("highestAllTimeRankedRank") is not None
+        else p.get("highestSeasonRankedRank")
+    )
+    high_rank_name = (
+        p.get("highestAllTimeRankedRankName")
+        or p.get("highestSeasonRankedRankName")
+    )
+    high_rank_elo = (
+        p.get("highestAllTimeRankedElo")
+        if p.get("highestAllTimeRankedElo") is not None
+        else p.get("highestSeasonRankedElo")
+    )
+
+    curr_rank_id = p.get("rankedRank")
+    curr_rank_name = p.get("rankedRankName")
+    curr_rank_elo = p.get("rankedElo")
+
+    high_rank_display = (
+        card.n(high_rank_elo)
+        if high_rank_elo not in (None, "", 0)
+        else (card.n(high_rank_id) if high_rank_id not in (None, "", 0) else "0")
+    )
+    curr_rank_display = (
+        card.n(curr_rank_elo)
+        if curr_rank_elo not in (None, "", 0)
+        else (card.n(curr_rank_id) if curr_rank_id not in (None, "", 0) else "0")
+    )
+
+    row1_right = [
+        ("highest", card.n(p.get("highestTrophies", 0)), None),
+        ("highest_ranked", high_rank_display, (high_rank_id, high_rank_name)),
+        ("brawlers", f"{nb}/{nb}" if nb else "0/0", None),
+    ]
+    row2_right = [
+        ("trophy", card.n(p.get("trophies", 0)), None),
+        ("ranked", curr_rank_display, (curr_rank_id, curr_rank_name)),
+        ("buffie", f"{card.n(buffies_unlocked)}/{3 * 33}" if buffies_unlocked else "0/0", None),
+    ]
+
+    row3_left = ("gadget", f"{gds}/{2 * nb}" if nb else "0/0", None)
+    row3_right = [
+        ("starpower", f"{sps}/{2 * nb}" if nb else "0/0", None),
+        ("gear", f"{grs}/{6 * nb}" if nb else "0/0", None),
+        ("hypercharge", f"{hcs}/{nb}" if nb else "0/0", None),
+    ]
+
+    row4_left = ("solo", card.n(p.get("soloVictories", 0)), None)
+    row4_right = [
+        ("duo", card.n(p.get("duoVictories", 0)), None),
+        ("3v3", card.n(p.get("3vs3Victories", 0)), None),
+        ("flame", card.n(streak), None),
+    ]
+
+    pill_h = 34
+    row1_y = 46
+    row2_y = 86
+    row3_y = 128
+    row4_y = 168
+
+    _draw_portrait_pill_row(canvas, draw, row1_right, rows_x0, pills_x1, row1_y, pill_h=pill_h, icon_size=30, gap=6)
+    _draw_portrait_pill_row(canvas, draw, row2_right, rows_x0, pills_x1, row2_y, pill_h=pill_h, icon_size=30, gap=6)
+
+    left_pill_x0 = icon_box_x
+    left_pill_x1 = rows_x0 - 6
+    _draw_portrait_pill_row(canvas, draw, [row3_left], left_pill_x0, left_pill_x1, row3_y, pill_h=pill_h, icon_size=30, gap=0)
+    _draw_portrait_pill_row(canvas, draw, row3_right, rows_x0, pills_x1, row3_y, pill_h=pill_h, icon_size=30, gap=6)
+
+    _draw_portrait_pill_row(canvas, draw, [row4_left], left_pill_x0, left_pill_x1, row4_y, pill_h=pill_h, icon_size=30, gap=0)
+    _draw_portrait_pill_row(canvas, draw, row4_right, rows_x0, pills_x1, row4_y, pill_h=pill_h, icon_size=30, gap=6)
+
+    # 4. 5-column brawler rank grid
+    grid_top = PORTRAIT_TOP_BAR_H
+    portraits = images.get("portraits") or {}
+    prestiges_map = images.get("prestiges") or {}
+
+    for idx, b in enumerate(brawlers):
+        col = idx % PORTRAIT_GRID_COLS
+        row = idx // PORTRAIT_GRID_COLS
+        tx = p_margin_x + col * (p_tile_w + p_gap_x)
+        ty = grid_top + row * (p_tile_h + p_gap_y)
+        bid = int(b.get("id") or 0)
+        tier = _brawler_bg_index(b)
+        _draw_rank_tile(
+            canvas,
+            draw,
+            tx,
+            ty,
+            p_tile_w,
+            p_tile_h,
+            b,
+            portraits.get(bid),
+            prestiges_map.get((bid, tier)),
+        )
+
+    mask = Image.new("L", size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=6, fill=255)
+    canvas.putalpha(mask)
+
+    out = io.BytesIO()
+    canvas.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
 
 async def build_rank_card_bytes(
     p: dict,
     battle_stats: Optional[dict] = None,
+    orientation: str = "landscape",
 ) -> bytes:
     icon_id = (p.get("icon") or {}).get("id")
     brawlers = p.get("brawlers") or []
@@ -430,4 +669,9 @@ async def build_rank_card_bytes(
         "portraits": portraits,
         "prestiges": prestiges_map,
     }
+
+    if orientation == "portrait":
+        return await asyncio.to_thread(
+            render_rank_grid_portrait_sync, p, images, battle_stats
+        )
     return await asyncio.to_thread(render_rank_grid_sync, p, images, battle_stats)
