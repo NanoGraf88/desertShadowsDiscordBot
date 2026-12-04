@@ -379,12 +379,22 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
     if fame_img:
         canvas.alpha_composite(fame_img, FAME_ICON_POS)
 
-    # # total prestige badge
-    # tp = p.get("totalPrestigeLevel")
-    # if tp is not None:
-    #     if not paste_icon(canvas, "prestige", (338, 130), 52):
-    #         draw.rounded_rectangle((338, 134, 390, 178), radius=10, fill=(30, 60, 160, 255), outline=(0, 0, 0, 255), width=3)
-    #     text(draw, (364, 156), str(tp), 22, anchor="mm", stroke=3)
+    # total prestige badge
+    prestige_x = FAME_ICON_POS[0] + FAME_ICON_SIZE + 8
+    prestige_y = FAME_ICON_POS[1] - 3
+    prestige_img = get_icon("prestige", FAME_ICON_SIZE)
+    if prestige_img:
+        canvas.alpha_composite(prestige_img, (prestige_x, prestige_y))
+        tp = p.get("totalPrestigeLevel")
+        if tp is not None:
+            text(
+                draw,
+                (prestige_x + FAME_ICON_SIZE // 2, prestige_y + FAME_ICON_SIZE // 2 - 1),
+                str(tp),
+                18,
+                anchor="mm",
+                stroke=2,
+            )
 
     # ---- top-right: win streak + featured brawler trophies
     streak = max((b.get("maxWinStreak", 0) for b in p.get("brawlers", [])), default=0)
