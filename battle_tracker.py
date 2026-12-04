@@ -269,6 +269,13 @@ async def get_player_battle_stats(
         ) as cur:
             rows = await cur.fetchall()
 
+        async with db.execute(
+            "SELECT linked_at FROM links WHERE player_tag = ? LIMIT 1",
+            (ptag,),
+        ) as cur:
+            link_row = await cur.fetchone()
+
+    tracking_since = int(link_row[0]) if link_row and link_row[0] is not None else None
     battles_tracked = len(rows)
     wins = 0
     trophies_today = 0
@@ -306,6 +313,7 @@ async def get_player_battle_stats(
         "trophies_week": trophies_week,
         "trophies_season": trophies_season,
         "trophies_last_season": trophies_last_season,
+        "tracking_since": tracking_since,
     }
 
 

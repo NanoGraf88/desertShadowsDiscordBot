@@ -1399,6 +1399,10 @@ class BrawlCog(commands.Cog):
         except BrawlAPIError as e:
             return await interaction.followup.send(f"❌ {e.message}")
 
+        matches_played = int(battle_stats.get("battles_tracked") or 0)
+        tracking_since = battle_stats.get("tracking_since")
+        since_text = f"<t:{int(tracking_since)}:R>" if tracking_since else "`Not verified`"
+
         # 3. Fetch bot application emojis for mapping
         app_emojis = {}
         if hasattr(self.bot, "fetch_application_emojis"):
@@ -1520,6 +1524,9 @@ class BrawlCog(commands.Cog):
             "",
             "**Club**",
             f"> {club_ico} {club_display_text}",
+            "",
+            "**Matches played**",
+            f"> `{matches_played:,}` Since {since_text}",
             "",
             "**Trophies**",
             f"> {trophy_ico} `{trophies:,}/{highest_trophies:,}` **Average** {trophy_ico} `{avg_trophies}`",
