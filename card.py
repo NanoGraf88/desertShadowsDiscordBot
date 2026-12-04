@@ -124,7 +124,7 @@ def get_fame_icon(name: str, size: int) -> Optional[Image.Image]:
     return _fit_square(img, size) if img else None
 
 def fame_icon_name(tier_name: str) -> Optional[str]:
-    """'METEORIC FAME III' -> 'icon_fame_6_3' (a path under assets/icons/)."""
+    """'METEORIC FAME III' -> 'icon_fame_6_3' (a path under assets/fame/)."""
     parts = str(tier_name or "").split()
     if len(parts) < 2:
         return None
@@ -547,6 +547,145 @@ async def build_card_file(
 # ---------------------------------------------------------------------
 # /image-me
 # ---------------------------------------------------------------------
+IMAGE_MODES: list[tuple[str, str]] = [
+    ("player", "Player Image"),
+    ("brawler", "Brawler Image"),
+    # ("ranks", "Ranks Image"),
+]
+
+MODE_LABELS: dict[str, str] = dict(IMAGE_MODES)
+
+
+def _build_mode_options(current_mode: str) -> list[discord.SelectOption]:
+    return [
+        discord.SelectOption(label=label, value=value)
+        for value, label in IMAGE_MODES
+        if value != current_mode
+    ]
+
+
+class ImageModeSelect(discord.ui.Select):
+    def __init__(self, current_mode: str):
+        active_label = MODE_LABELS.get(current_mode, current_mode)
+        options = _build_mode_options(current_mode)
+        super().__init__(
+            placeholder=f"{active_label}",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=len(options) == 0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        view: "ImageSwitcherView" = self.view  # type: ignore[assignment]
+        selected = self.values[0]
+
+        await interaction.response.defer()
+
+        # Hide the dropdown while keeping the existing image and no status text
+        view.clear_items()
+        await interaction.edit_original_response(
+            content=None,
+            view=view,
+        )
+
+        try:
+            file = await view.render_for_mode(selected)
+        except Exception:
+            log.exception("Failed switching image mode to %s", selected)
+            view.set_active_mode(view.current_mode)
+            await interaction.edit_original_response(
+                content=None,
+                view=view,
+            )
+            return await interaction.followup.send(
+                "❌ Couldn't generate that image right now.", ephemeral=True
+            )
+
+        view.set_active_mode(selected)
+        await interaction.edit_original_response(
+            content=None,
+            attachments=[file],
+            view=view,
+        )
+
+
+class ImageSwitcherView(discord.ui.View):
+    def __init__(
+        self,
+        author_id: int,
+        player_data: dict,
+        brawler_name: Optional[str],
+        background: Optional[str],
+        club_badge_id: Optional[int],
+        battle_stats: Optional[dict],
+        initial_mode: str = "player",
+        timeout: float = 120.0,
+    ):
+        super().__init__(timeout=timeout)
+        self.author_id = author_id
+        self.player_data = player_data
+        self.brawler_name = brawler_name
+        self.background = background
+        self.club_badge_id = club_badge_id
+        self.battle_stats = battle_stats
+        self.current_mode = initial_mode
+        self.message: Optional[discord.Message] = None
+
+        self.select = ImageModeSelect(initial_mode)
+        self.add_item(self.select)
+
+    def set_active_mode(self, mode: str) -> None:
+        self.current_mode = mode
+        # Replace the select component so options and placeholder always stay in sync
+        self.remove_item(self.select)
+        self.select = ImageModeSelect(mode)
+        self.add_item(self.select)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message(
+                "Only the user who ran `/image-me` can use this dropdown.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def render_for_mode(self, mode: str) -> discord.File:
+        if mode == "player":
+            data = await build_card_bytes(
+                self.player_data,
+                brawler_name=self.brawler_name,
+                background=self.background,
+                club_badge_id=self.club_badge_id,
+                battle_stats=self.battle_stats,
+            )
+            return discord.File(io.BytesIO(data), filename="profile_card.png")
+
+        if mode == "brawler":
+            from brawler_card import build_brawler_card_bytes
+
+            data = await build_brawler_card_bytes(
+                self.player_data,
+                battle_stats=self.battle_stats,
+            )
+            return discord.File(io.BytesIO(data), filename="brawler_grid.png")
+
+        if mode == "ranks":
+            # Replace this block once you upload the Ranks Image layout
+            raise NotImplementedError("Ranks Image renderer is not added yet.")
+
+        raise ValueError(f"Unknown image mode: {mode}")
+
+    async def on_timeout(self) -> None:
+        for item in self.children:
+            item.disabled = True
+        if self.message:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
+
 class CardCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -555,16 +694,25 @@ class CardCog(commands.Cog):
         await close_session()
 
     @app_commands.command(name="image-me", description="Generate a Brawl Stars profile card image")
-    @app_commands.describe(brawler="Brawler to feature (default: your highest trophies)",
-                           tag="...or look up any player tag",
-                           background="Lobby background name (optional)")
-    async def image_me(self, interaction: discord.Interaction, brawler: Optional[str] = None,
-                       tag: Optional[str] = None, background: Optional[str] = None):
+    @app_commands.describe(
+        brawler="Brawler to feature (default: your highest trophies)",
+        tag="...or look up any player tag",
+        background="Lobby background name (optional)",
+    )
+    async def image_me(
+        self,
+        interaction: discord.Interaction,
+        brawler: Optional[str] = None,
+        tag: Optional[str] = None,
+        background: Optional[str] = None,
+    ):
         import brawl  # loaded lazily so this file also works on its own
+
         await interaction.response.defer(thinking=True)
         core = self.bot.get_cog("BrawlCog")
         if core is None:
             return await interaction.followup.send("The Brawl Stars module isn't loaded.")
+
         if tag:
             ptag = brawl.normalize_tag(tag)
             if not ptag:
@@ -573,16 +721,21 @@ class CardCog(commands.Cog):
             row = await core.get_link(interaction.user.id)
             if not row:
                 return await interaction.followup.send(
-                    "You haven't verified an account yet. Use `/verify`, or pass a `tag`.")
+                    "You haven't verified an account yet. Use `/verify`, or pass a `tag`."
+                )
             ptag = row[0]
+
         try:
             p = await core.get_player(ptag)
             try:
                 battle_stats = await core.sync_player_battles(p)
             except brawl.BrawlAPIError:
-                battle_stats = None
+                from battle_tracker import get_player_battle_stats
+
+                battle_stats = await get_player_battle_stats(brawl.DB_PATH, ptag)
         except brawl.BrawlAPIError as e:
             return await interaction.followup.send(f"❌ {e.message}")
+
         badge_id = None
         club_tag = (p.get("club") or {}).get("tag")
         if club_tag:
@@ -590,10 +743,22 @@ class CardCog(commands.Cog):
                 badge_id = (await core.get_club(club_tag)).get("badgeId")
             except Exception:
                 pass
-        file = await build_card_file(p, brawler, background, badge_id, battle_stats)
+
+        view = ImageSwitcherView(
+            author_id=interaction.user.id,
+            player_data=p,
+            brawler_name=brawler,
+            background=background,
+            club_badge_id=badge_id,
+            battle_stats=battle_stats,
+            initial_mode="player",
+            timeout=120.0,
+        )
+        file = await view.render_for_mode("player")
         if not file:
             return await interaction.followup.send("❌ Couldn't generate the image. Check the bot's logs.")
-        await interaction.followup.send(file=file)
+
+        view.message = await interaction.followup.send(file=file, view=view)
 
 
 async def setup(bot: commands.Bot):
