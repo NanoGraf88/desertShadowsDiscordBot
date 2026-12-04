@@ -584,22 +584,26 @@ def _draw_tile(
             stroke=2,
         )
 
-    # 2. Hypercharge icon (top-left, same size as powerlevel icon)
+    # 2. Hypercharge icon (top-left): only draw when owned
     has_hc = bool(b.get("hyperCharges"))
     hc_x = x + 2
     hc_y = y + 2
-    hc_icon = card.get_icon("hypercharge", badge_size)
-    if hc_icon:
-        _paste_small(
-            canvas,
-            hc_icon,
-            (hc_x, hc_y, hc_x + badge_size, hc_y + badge_size),
-            has_hc,
-            unowned_alpha=0.25,
-        )
-    else:
-        hc_fill = (210, 75, 255, 245) if has_hc else (35, 35, 42, 160)
-        draw.ellipse((hc_x + 2, hc_y + 2, hc_x + 14, hc_y + 14), fill=hc_fill, outline=(0, 0, 0, 230), width=1)
+    if has_hc:
+        hc_icon = card.get_icon("hypercharge", badge_size)
+        if hc_icon:
+            _paste_small(
+                canvas,
+                hc_icon,
+                (hc_x, hc_y, hc_x + badge_size, hc_y + badge_size),
+                True,
+            )
+        else:
+            draw.ellipse(
+                (hc_x + 2, hc_y + 2, hc_x + 14, hc_y + 14),
+                fill=(210, 75, 255, 245),
+                outline=(0, 0, 0, 230),
+                width=1,
+            )
 
     # 3. Power level icon with centered number (bottom-left, same size as hypercharge icon)
     power = int(b.get("power") or 1)
@@ -629,19 +633,24 @@ def _draw_tile(
     draw_y = int(round(center_y - text_h / 2 - bbox[1]))
     card.text(draw, (draw_x, draw_y), pwr_str, 13, anchor="lt", stroke=1)
 
+    missing_sp_icon = card.get_icon("missing_sp", icon_sz)
+    missing_gd_icon = card.get_icon("missing_gd", icon_sz)
+
     # 4. 2x2 grid on the right: top row = 2 Star Powers, bottom row = 2 Gadgets
     sp_owned_count = len(b.get("starPowers") or [])
     for col in range(2):
-        img = sp_imgs[col] if col < len(sp_imgs) else None
+        owned = col < sp_owned_count
+        img = (sp_imgs[col] if col < len(sp_imgs) else None) if owned else missing_sp_icon
         slot_x = grid_x + col * (icon_sz + icon_gap)
-        _paste_small(canvas, img, (slot_x, grid_y, slot_x + icon_sz, grid_y + icon_sz), col < sp_owned_count)
+        _paste_small(canvas, img, (slot_x, grid_y, slot_x + icon_sz, grid_y + icon_sz), True if img else owned)
 
     gd_owned_count = len(b.get("gadgets") or [])
     row2_y = grid_y + icon_sz + icon_gap
     for col in range(2):
-        img = gd_imgs[col] if col < len(gd_imgs) else None
+        owned = col < gd_owned_count
+        img = (gd_imgs[col] if col < len(gd_imgs) else None) if owned else missing_gd_icon
         slot_x = grid_x + col * (icon_sz + icon_gap)
-        _paste_small(canvas, img, (slot_x, row2_y, slot_x + icon_sz, row2_y + icon_sz), col < gd_owned_count)
+        _paste_small(canvas, img, (slot_x, row2_y, slot_x + icon_sz, row2_y + icon_sz), True if img else owned)
 
 
 def render_brawler_grid_sync(
