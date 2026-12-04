@@ -550,7 +550,7 @@ async def build_card_file(
 IMAGE_MODES: list[tuple[str, str]] = [
     ("player", "Player Image"),
     ("brawler", "Brawler Image"),
-    # ("ranks", "Ranks Image"),
+    ("rank", "Rank Image"),
 ]
 
 MODE_LABELS: dict[str, str] = dict(IMAGE_MODES)
@@ -577,7 +577,7 @@ class ImageModeSelect(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        view: "ImageSwitcherView" = self.view  # type: ignore[assignment]
+        view: "ImageSwitcherView" = self.view
         selected = self.values[0]
 
         await interaction.response.defer()
@@ -637,7 +637,6 @@ class ImageSwitcherView(discord.ui.View):
 
     def set_active_mode(self, mode: str) -> None:
         self.current_mode = mode
-        # Replace the select component so options and placeholder always stay in sync
         self.remove_item(self.select)
         self.select = ImageModeSelect(mode)
         self.add_item(self.select)
@@ -671,9 +670,14 @@ class ImageSwitcherView(discord.ui.View):
             )
             return discord.File(io.BytesIO(data), filename="brawler_grid.png")
 
-        if mode == "ranks":
-            # Replace this block once you upload the Ranks Image layout
-            raise NotImplementedError("Ranks Image renderer is not added yet.")
+        if mode == "rank":
+            from rank_card import build_rank_card_bytes
+
+            data = await build_rank_card_bytes(
+                self.player_data,
+                battle_stats=self.battle_stats,
+            )
+            return discord.File(io.BytesIO(data), filename="rank_card.png")
 
         raise ValueError(f"Unknown image mode: {mode}")
 

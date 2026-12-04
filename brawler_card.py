@@ -538,7 +538,6 @@ def _draw_tile(
     rgb = _rarity_rgb(b)
     draw.rounded_rectangle(
         (x, y, x + w, y + h),
-        radius=5,
         fill=(*rgb, 245),
         outline=(12, 12, 16, 255),
         width=2,
