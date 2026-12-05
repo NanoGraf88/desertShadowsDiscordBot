@@ -1769,6 +1769,7 @@ class BrawlCog(commands.Cog):
             description="\n".join(lines),
             color=discord.Color.from_str("#2B2D31"),
         )
+        embed.set_footer(text="T = Today | W = Week | S = Season")
 
         raw_badge_id = club.get("badgeId")
         if raw_badge_id:
