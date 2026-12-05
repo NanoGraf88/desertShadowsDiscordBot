@@ -40,6 +40,8 @@ from battle_tracker import (
     normalize_tag,
 )
 
+from datetime import datetime, time as dt_time, timezone
+
 log = logging.getLogger("brawl")
 
 # =====================================================================
@@ -988,12 +990,48 @@ class BrawlCog(commands.Cog):
             items = (await self._get(f"/clubs/{quote(club_tag, safe='')}/members")).get("items", [])
         return club, items
 
+    async def sync_club_members_battles(self, club_tag: str, members: list[dict], max_age: Optional[float] = None) -> None:
+        ctag = normalize_tag(club_tag)
+        if not ctag or not members:
+            return
+
+        sem = asyncio.Semaphore(5)
+        now_mono = time.monotonic()
+        ttl = BATTLELOG_CACHE_SECONDS if max_age is None else max_age
+
+        async def _sync_one(m: dict) -> None:
+            m_tag = normalize_tag(str(m.get("tag", "")))
+            if not m_tag:
+                return
+            await sync_club_membership(DB_PATH, m_tag, ctag)
+            last_sync = self._battlelog_synced_at.get(m_tag, 0.0)
+            if ttl > 0 and (now_mono - last_sync) < ttl:
+                return
+            async with sem:
+                try:
+                    items = await self.get_battlelog(m_tag)
+                    await record_battles(DB_PATH, m_tag, items, fallback_club_tag=ctag)
+                    self._battlelog_synced_at[m_tag] = time.monotonic()
+                except BrawlAPIError as e:
+                    if e.status in (401, 403, 429, 503):
+                        raise
+                    log.debug("Battlelog sync skipped for %s: %s", m_tag, e.message)
+
+        await asyncio.gather(*(_sync_one(m) for m in members))
+
     async def process_club(self, club_tag: str, channel_id: int):
         club, items = await self.fetch_club_with_members(club_tag)
         prev = await self.load_snapshot(club_tag)
         if not items and prev and len(prev["members"]) > 2:
             log.warning("Club logs: empty member list for %s, skipping this cycle", club_tag)
             return
+
+        if items:
+            try:
+                await self.sync_club_members_battles(club_tag, items)
+            except BrawlAPIError as e:
+                log.debug("Club battle sync error for %s: %s", club_tag, e.message)
+
         cur = self.make_snapshot(club, items, prev)
 
         if prev:  # first run only records a baseline, no logs
@@ -1149,7 +1187,7 @@ class BrawlCog(commands.Cog):
             await self.log(f"⚠️ Auto-sync stopped early: {aborted}", SYNC_LOG_CHANNEL_ID)
         return ok, len(targets) - ok
 
-    @tasks.loop(hours=SYNC_INTERVAL_HOURS)
+    @tasks.loop(time=dt_time(hour=8, minute=0, tzinfo=timezone.utc))
     async def sync_loop(self):
         ok, fail = await self.sync_all()
         log.info("Brawl sync finished: %s ok, %s failed", ok, fail)
@@ -1641,29 +1679,7 @@ class BrawlCog(commands.Cog):
         try:
             club, members = await self.fetch_club_with_members(ctag)
             member_count = len(members)
-
-            sem = asyncio.Semaphore(5)
-            now_mono = time.monotonic()
-
-            async def _sync_member(m: dict):
-                m_tag = normalize_tag(str(m.get("tag", "")))
-                if not m_tag:
-                    return
-                await sync_club_membership(DB_PATH, m_tag, ctag)
-                last_sync = self._battlelog_synced_at.get(m_tag, 0.0)
-                if now_mono - last_sync < BATTLELOG_CACHE_SECONDS:
-                    return
-                async with sem:
-                    try:
-                        items = await self.get_battlelog(m_tag)
-                        await record_battles(DB_PATH, m_tag, items, fallback_club_tag=ctag)
-                        self._battlelog_synced_at[m_tag] = time.monotonic()
-                    except BrawlAPIError as e:
-                        if e.status in (401, 403, 429, 503):
-                            raise
-                        log.debug("Battlelog sync skipped for %s: %s", m_tag, e.message)
-
-            await asyncio.gather(*(_sync_member(m) for m in members))
+            await self.sync_club_members_battles(ctag, members)
             club_battle_stats = await get_club_battle_stats(DB_PATH, ctag, member_count=member_count)
         except BrawlAPIError as e:
             return await self.send_error(interaction, f"❌ {e.message}")
