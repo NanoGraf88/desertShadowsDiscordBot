@@ -366,14 +366,14 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
         pi = pi.resize((62, 62), Image.LANCZOS)
         draw.rectangle((15, 16, 79, 80), fill=(0, 0, 0, 255))
         canvas.alpha_composite(pi, (16, 17))
-    text(draw, (48, 90), p.get("tag", ""), 13, anchor="ma", stroke=2)
-    text(draw, (96, 20), p.get("name", "?"), 46, fill=parse_color(p.get("nameColor")), stroke=4)
+    text(draw, (48, 86), p.get("tag", ""), 13, anchor="ma", stroke=1)
+    text(draw, (96, 20), p.get("name", "?"), 46, fill=parse_color(p.get("nameColor")), stroke=2)
     club = p.get("club") or {}
     if club.get("name"):
         badge = images.get("club")
         if badge:
             canvas.alpha_composite(badge.resize((36, 36), Image.LANCZOS), (98, 76))
-        text(draw, (142 if badge else 98, 94), club["name"], 25, anchor="lm", stroke=3)
+        text(draw, (142 if badge else 98, 94), club["name"], 25, anchor="lm", stroke=1)
 
     fame_name = fame_icon_name(p.get("fameTierName"))
     fame_img = get_fame_icon(fame_name, FAME_ICON_SIZE) if fame_name else None
@@ -409,9 +409,9 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
         shade(canvas, (px0, py0, px1, py1), TROPHY_PLATE_H // 2, PLATE_ALPHA)
 
         # Left: trophy icon aligned with the plate
-        icon_size = 50
+        icon_size = 55
         icon_x = px0 - icon_size // 2 + 6
-        paste_icon(canvas, "trophy", (icon_x, py0 + (TROPHY_PLATE_H - icon_size) // 2), icon_size)
+        paste_icon(canvas, "trophy", (icon_x, py0 + 1 + (TROPHY_PLATE_H - icon_size) // 2), icon_size)
 
         # Right: brawler prestige badge from CDN, aspect-fitted
         b_prestige = images.get("brawler_prestige")
@@ -470,8 +470,8 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
         ("Battles Tracked", n(battles_tracked), "battlesTracked"),
         ("Win Rate", f"{win_rate:.1f}%", "winrate"),
     ]
-    col_x = [(40, 230), (265, 460)]   # plate x-range per column
-    top0, pitch = 238, 48
+    col_x = [(55, 225), (275, 445)]   # plate x-range per column
+    top0, pitch = 235, 48
     best_rank = p.get("highestAllTimeRankedRank") or p.get("rankedRank") or 0
     rank_img = get_rank_icon(int(best_rank), RANKED_ICON_SIZE)
     for i, (label, value, icon_name) in enumerate(cells):
@@ -479,14 +479,14 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
         x0, x1 = col_x[col]
         y = top0 + row * pitch
         shade(canvas, (x0, y + 16, x1, y + 16 + 34), 10, PLATE_ALPHA)
-        paste_icon(canvas, icon_name, (x0 + 4, y - 1 + 12), 44)
+        paste_icon(canvas, icon_name, (x0 - 8, y - 1 + 12), 44)
         cx = x0 + 48 + (x1 - x0 - 48) // 2
-        text(draw, (cx, y + 6), label, 15, anchor="ma", stroke=2)
-        text(draw, (cx, y + 25), value, 18, anchor="ma", stroke=1)
+        text(draw, (cx - 10, y + 6), label, 15, anchor="ma", stroke=2)
+        text(draw, (cx - 10, y + 22), value, 20, anchor="ma", stroke=1)
         if label == "Ranked" and rank_img:
             vw = draw.textlength(value, font=get_font(18))
-            rx = int(cx - vw / 2 - rank_img.width - 4)
-            ry = y + 25 + 9 - rank_img.height // 2      # centered on the number
+            rx = int(cx - vw / 2 - rank_img.width - 18)
+            ry = y + 25 + 12 - rank_img.height // 2      # centered on the number
             canvas.alpha_composite(rank_img, (rx, ry))
 
     # ---- rounded outer corners
