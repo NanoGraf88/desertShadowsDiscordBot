@@ -380,7 +380,7 @@ def render_rank_grid_sync(
         )
 
     mask = Image.new("L", size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=6, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), fill=255)
     canvas.putalpha(mask)
 
     out = io.BytesIO()
@@ -616,7 +616,7 @@ def render_rank_grid_portrait_sync(
         )
 
     mask = Image.new("L", size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=6, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), fill=255)
     canvas.putalpha(mask)
 
     out = io.BytesIO()

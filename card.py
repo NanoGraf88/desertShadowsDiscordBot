@@ -491,7 +491,7 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
 
     # ---- rounded outer corners
     mask = Image.new("L", CANVAS, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=28, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), fill=255)
     canvas.putalpha(mask)
 
     out = io.BytesIO()
@@ -655,7 +655,7 @@ def render_portrait_sync(
 
     # 6. Rounded outer corners
     mask = Image.new("L", PORTRAIT_CANVAS, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=28, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), fill=255)
     canvas.putalpha(mask)
 
     out = io.BytesIO()

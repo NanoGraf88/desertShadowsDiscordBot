@@ -847,7 +847,7 @@ def render_brawler_grid_sync(
         _draw_tile(canvas, draw, tx, ty, TILE_W, TILE_H, b, portraits.get(bid), s_imgs, g_imgs)
 
     mask = Image.new("L", size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=6, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), fill=255)
     canvas.putalpha(mask)
 
     out = io.BytesIO()
@@ -1069,7 +1069,7 @@ def render_brawler_grid_portrait_sync(
         _draw_tile(canvas, draw, tx, ty, p_tile_w, p_tile_h, b, portraits.get(bid), s_imgs, g_imgs)
 
     mask = Image.new("L", size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), radius=6, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), fill=255)
     canvas.putalpha(mask)
 
     out = io.BytesIO()
