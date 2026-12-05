@@ -5,12 +5,12 @@ A private Discord bot for the **Desert Shadows** Brawl Stars community. It verif
 ## Features
 
 - **Verification**: members link a Brawl Stars tag. Ownership is proven by changing the profile icon (`VERIFY_MODE = "icon"`). The `approval`, `code` and `open` modes are also available.
-- **Role sync**: verified, not-in-club, club position and trophy-tier roles. All linked members are re-synced every 24 hours, and roles are restored when a linked member rejoins.
+- **Role sync**: verified, not-in-club, club position and trophy-tier roles. All linked members are re-synced once a day at 08:00 UTC, and roles are restored when a linked member rejoins.
 - **Club logs**: joins, leaves, role changes and club info changes, checked every 5 minutes.
 - **Stats**:
   - `/me` shows a BrawlTools-style embed and profile card.
-  - `/club` shows club statistics.
-- **Image cards** (Pillow): a player profile card and a club roster card.
+  - `/club` shows club statistics with a roster card image.
+- **Image cards** (Pillow): a player profile card, a brawler grid, a prestige/rank grid and a club roster card. Each comes in landscape and portrait.
 - **Battle tracking**: battle logs are stored so the bot can show battles tracked, win rate, and trophies earned today, this week, this season and last season.
 - **Server tools**: custom embeds, timezone/notification/age role menus, auto-roles on join, and message/voice/role event logging.
 
@@ -26,9 +26,9 @@ A private Discord bot for the **Desert Shadows** Brawl Stars community. It verif
 | `/unlink` | Unlink your account and remove its roles |
 | `/profile [member] [tag]` | Show a Brawl Stars profile |
 | `/me [tag]` | Statistics embed and profile card |
-| `/club [tag]` | Club statistics (defaults to your verified club) |
-| `/image-me` | Generate a profile card image |
-| `/image-club` | Generate a club roster card image |
+| `/club [tag]` | Club statistics and roster card (defaults to your verified club) |
+| `/image-me [brawler] [tag] [background]` | Profile card image. A dropdown switches between Player, Brawler and Rank images, and buttons switch landscape/portrait. |
+| `/image-club [tag] [background]` | Club roster card image, with landscape/portrait buttons |
 
 ### Staff and admin
 
@@ -51,7 +51,9 @@ A private Discord bot for the **Desert Shadows** Brawl Stars community. It verif
 ```
 bot.py             Entry point: Flask health endpoint, role menus, event logging, admin tools
 brawl.py           Main cog: config, verification, role sync, club logs, /me, /club
-card.py            Profile card renderer and /image-me
+card.py            Profile card renderer and /image-me (player image, mode and orientation switcher)
+brawler_card.py    Brawler grid image: power, star powers, gadgets, hypercharges
+rank_card.py       Prestige/rank grid image, one tile per brawler
 club_card.py       Club roster card renderer and /image-club
 battle_tracker.py  Battle and club-membership tables, win rules, trophy windows
 tursodb.py         Small aiosqlite-style wrapper that talks to Turso (falls back to local SQLite)
@@ -76,7 +78,7 @@ Edit the config block at the top of `brawl.py`:
 - `VERIFY_MODE`
 - Verified, not-in-club, club-position and trophy-tier role IDs
 - `CLUBS` and `CLUB_LOG_CHANNELS`
-- `SYNC_INTERVAL_HOURS`, `CLUB_LOG_INTERVAL_MINUTES` and `BATTLELOG_CACHE_SECONDS`
+- `CLUB_LOG_INTERVAL_MINUTES` and `BATTLELOG_CACHE_SECONDS`
 
 Command visuals are tuned with the constants at the top of `card.py`, such as `PLATE_ALPHA` and the fame, prestige and ranked icon sizes.
 
@@ -123,7 +125,7 @@ export BRAWL_API_TOKEN=...
 python bot.py
 ```
 
-The bot syncs its slash commands on startup. Application emojis used in embeds must be uploaded to the bot in the Discord developer portal. `/emojilist` shows the ones it can see.
+The bot syncs its slash commands on startup. Application emojis used in embeds must be uploaded to the bot in the Discord developer portal. This includes `landscapeMode` and `portraitMode`, used by the image orientation buttons. `/emojilist` shows the ones it can see.
 
 ## Deploying on Render
 
