@@ -269,19 +269,13 @@ async def get_player_battle_stats(
         ) as cur:
             rows = await cur.fetchall()
 
-        async with db.execute(
-            "SELECT linked_at FROM links WHERE player_tag = ? LIMIT 1",
-            (ptag,),
-        ) as cur:
-            link_row = await cur.fetchone()
-
-    tracking_since = int(link_row[0]) if link_row and link_row[0] is not None else None
     battles_tracked = len(rows)
     wins = 0
     trophies_today = 0
     trophies_week = 0
     trophies_season = 0
     trophies_last_season = 0
+    earliest_epoch: Optional[int] = None
 
     t_start = windows["today_start"]
     w_start = windows["week_start"]
@@ -290,10 +284,12 @@ async def get_player_battle_stats(
     ls_end = windows["last_season_end"]
 
     for mode, result, rank, trophy_change, epoch in rows:
+        ep = int(epoch or 0)
+        if ep > 0 and (earliest_epoch is None or ep < earliest_epoch):
+            earliest_epoch = ep
         if is_battle_win(mode, result, rank):
             wins += 1
         delta = int(trophy_change or 0)
-        ep = int(epoch or 0)
         if ep >= t_start:
             trophies_today += delta
         if ep >= w_start:
@@ -313,7 +309,7 @@ async def get_player_battle_stats(
         "trophies_week": trophies_week,
         "trophies_season": trophies_season,
         "trophies_last_season": trophies_last_season,
-        "tracking_since": tracking_since,
+        "tracking_since": earliest_epoch,
     }
 
 
