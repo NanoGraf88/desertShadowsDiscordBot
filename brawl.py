@@ -51,6 +51,7 @@ GUILD_ID = 1343366735478132838
 LOG_CHANNEL_ID = 1446405582356746382
 # Where the automatic role-sync summaries / warnings go (0 = use LOG_CHANNEL_ID)
 SYNC_LOG_CHANNEL_ID = 1343399378987253791
+AUTO_SYNC_EMBED_CHANNEL_ID = 0     # 0 = use SYNC_LOG_CHANNEL_ID (or LOG_CHANNEL_ID)
 
 DB_PATH = os.getenv("DB_PATH", "bot_data.db")
 
@@ -1187,6 +1188,13 @@ class BrawlCog(commands.Cog):
             await self.log(f"⚠️ Auto-sync stopped early: {aborted}", SYNC_LOG_CHANNEL_ID)
         return ok, len(targets) - ok
 
+    def _sync_summary_embed(self, ok: int, fail: int) -> discord.Embed:
+        return discord.Embed(
+            description=f"## {DONE_EMOJI} Sync completed.\nSuccessfully synced Members: {ok}/{ok + fail}",
+            color=discord.Color.from_str(LOG_BLUE),
+            timestamp=discord.utils.utcnow(),
+        )
+
     @tasks.loop(time=dt_time(hour=8, minute=0, tzinfo=timezone.utc))
     async def sync_loop(self):
         ok, fail = await self.sync_all()
@@ -1351,12 +1359,7 @@ class BrawlCog(commands.Cog):
     async def syncall(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
         ok, fail = await self.sync_all()
-        embed = discord.Embed(
-            description=f"## {DONE_EMOJI} Sync completed.\nSuccessfully synced Members: {ok}/{ok + fail}",
-            color=discord.Color.from_str(LOG_BLUE),
-            timestamp=discord.utils.utcnow(),
-        )
-        await interaction.followup.send(embed=embed)
+        await interaction.followup.send(embed=self._sync_summary_embed(ok, fail))
 
     @app_commands.command(name="emojilist", description="Admin: list this bot's application emojis (name + code)")
     @app_commands.default_permissions(administrator=True)
