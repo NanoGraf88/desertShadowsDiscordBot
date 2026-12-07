@@ -188,7 +188,7 @@ def render_club_sync(
     # -----------------------------------------------------------------
     grid_x0, grid_y0 = 22, 184
     cols, rows = 6, 5
-    gap_x, gap_y = 4, 4
+    gap_x, gap_y = 4, 6
     card_w = (W - grid_x0 * 2 - gap_x * (cols - 1)) // cols
     card_h = (H - grid_y0 - 18 - gap_y * (rows - 1)) // rows
 
@@ -200,16 +200,15 @@ def render_club_sync(
         x1 = x0 + card_w
         y1 = y0 + card_h
 
-        # Gold card background + crisp black border + subtle bottom bevel
-        draw.rounded_rectangle((x0, y0, x1, y1), fill=(247, 178, 22, 255),
-                               outline=(0, 0, 0, 255), width=2)
+        # Gold card background + subtle bottom bevel (fill first, outline drawn after icon)
+        draw.rounded_rectangle((x0, y0, x1, y1), fill=(247, 178, 22, 255))
         draw.rectangle((x0 + 2, y1 - 5, x1 - 2, y1 - 2), fill=(214, 136, 10, 255))
 
-        # Left square profile icon
-        av_pad = 3
-        av_size = card_h - av_pad * 2
-        av_x0, av_y0 = x0 + av_pad, y0 + av_pad
-        draw.rectangle((av_x0 - 1, av_y0 - 1, av_x0 + av_size, av_y0 + av_size), fill=(0, 0, 0, 255))
+        # Oversized square profile icon so its top/bottom/left edges reach past the tile border
+        av_size = card_h
+        av_x0 = x0
+        av_y0 = y0 + (card_h - av_size) // 2
+        draw.rectangle((av_x0 - 1, av_y0, av_x0 + av_size, av_y0 + av_size), fill=(0, 0, 0, 255))
         p_icon = member_icons.get(m["tag"])
         if p_icon:
             canvas.alpha_composite(p_icon.resize((av_size, av_size), Image.LANCZOS), (av_x0, av_y0))
@@ -281,6 +280,14 @@ def render_club_sync(
         role_key = str(m.get("role", "member")).lower()
         role_code = ROLE_BADGE_TEXT.get(role_key, "M")
         text(draw, (x1 - 5, y1 - 4), role_code, 13, fill=(255, 255, 255), anchor="rd", stroke=1)
+
+        # Draw tile border on top of player icon edge
+        draw.rounded_rectangle(
+            (x0, y0, x1, y1),
+            fill=None,
+            outline=(0, 0, 0, 255),
+            width=2,
+        )
 
     # Rounded outer corners
     mask = Image.new("L", CANVAS, 0)
@@ -396,7 +403,7 @@ def render_club_portrait_sync(
     # -----------------------------------------------------------------
     grid_x0, grid_y0 = 14, 224
     cols, rows = 3, 10
-    gap_x, gap_y = 4, 4
+    gap_x, gap_y = 4, 6
     card_w = (W - grid_x0 * 2 - gap_x * (cols - 1)) // cols
     card_h = (H - grid_y0 - 14 - gap_y * (rows - 1)) // rows
 
@@ -411,17 +418,15 @@ def render_club_portrait_sync(
         draw.rounded_rectangle(
             (x0, y0, x1, y1),
             fill=(247, 178, 22, 255),
-            outline=(0, 0, 0, 255),
-            width=2,
         )
         draw.rectangle((x0 + 2, y1 - 4, x1 - 2, y1 - 2), fill=(214, 136, 10, 255))
 
-        # Left square profile icon
-        av_pad = 3
-        av_size = card_h - av_pad * 2
-        av_x0, av_y0 = x0 + av_pad, y0 + av_pad
+        # Oversized square profile icon so its edges extend into the tile border
+        av_size = card_h
+        av_x0 = x0
+        av_y0 = y0 + (card_h - av_size) // 2
         draw.rectangle(
-            (av_x0 - 1, av_y0 - 1, av_x0 + av_size, av_y0 + av_size),
+            (av_x0 - 1, av_y0, av_x0 + av_size, av_y0 + av_size),
             fill=(0, 0, 0, 255),
         )
         p_icon = member_icons.get(m["tag"])
@@ -505,6 +510,14 @@ def render_club_portrait_sync(
         role_key = str(m.get("role", "member")).lower()
         role_code = ROLE_BADGE_TEXT.get(role_key, "M")
         text(draw, (x1 - 4, y1 - 3), role_code, 16, fill=(255, 255, 255), anchor="rd", stroke=1)
+
+        # Draw tile border on top of player icon edge
+        draw.rounded_rectangle(
+            (x0, y0, x1, y1),
+            fill=None,
+            outline=(0, 0, 0, 255),
+            width=2,
+        )
 
     mask = Image.new("L", PORTRAIT_CANVAS, 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, W - 1, H - 1), fill=255)
