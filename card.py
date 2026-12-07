@@ -594,7 +594,7 @@ def render_portrait_sync(
         ("Win Rate", f"{win_rate:.1f}%", "winrate"),
     ]
 
-    col_ranges = [(px0 + 18, px0 + (px1 - px0) // 2 - 8), (px0 + (px1 - px0) // 2 + 8, px1 - 18)]
+    col_ranges = [(px0 + 40, px0 + (px1 - px0) // 2 - 30), (px0 + (px1 - px0) // 2 + 30, px1 - 40)]
     top0, pitch = 229, 52  # row 1 anchored at y=229; tighten `pitch` as needed
     best_rank = p.get("highestAllTimeRankedRank") or p.get("rankedRank") or 0
     rank_img = get_rank_icon(int(best_rank), RANKED_ICON_SIZE)
@@ -604,15 +604,15 @@ def render_portrait_sync(
         cx0, cx1 = col_ranges[col]
         y = top0 + row * pitch
         shade(canvas, (cx0, y + 14, cx1, y + 48), 10, PLATE_ALPHA)
-        paste_icon(canvas, icon_name, (cx0 + 4, y + 10), 42)
-        text_cx = cx0 + 48 + (cx1 - cx0 - 48) // 2
+        paste_icon(canvas, icon_name, (cx0 - 8, y + 7), 50)
+        text_cx = cx0 + 40 + (cx1 - cx0 - 48) // 2
         text(draw, (text_cx, y + 5), label, 15, anchor="ma", stroke=2)
         text(draw, (text_cx, y + 23), value, 18, anchor="ma", stroke=1)
         if label == "Ranked" and rank_img:
             vw = draw.textlength(value, font=get_font(17))
             rx = int(text_cx - vw / 2 - rank_img.width - 4)
-            ry = y + 23 + 8 - rank_img.height // 2
-            canvas.alpha_composite(rank_img, (rx, ry))
+            ry = y + 23 + 12 - rank_img.height // 2
+            canvas.alpha_composite(rank_img, (rx - 2, ry))
 
     # 4. Featured brawler trophies + win streak bar (moves up with py1)
     bar_y = py1 + 16
