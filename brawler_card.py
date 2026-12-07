@@ -462,29 +462,33 @@ def _draw_icon_pill(
     value: str,
     icon_size: int = 24,
     rank_info: Optional[tuple[object, object]] = None,
+    show_outline: bool = True,
+    allow_icon_overflow: bool = False,
+    plate_inset_left: int = 0,
 ) -> None:
     x0, y0, x1, y1 = box
-    pw_box = max(1, x1 - x0)
     ph_box = max(1, y1 - y0)
 
     # True alpha plate via a temporary RGBA layer
     plate_alpha = 45  # 0 = invisible, 255 = solid
-    outline_alpha = 140
+    plate_x0 = min(x1 - 1, x0 + max(0, plate_inset_left))
+    plate_w = max(1, x1 - plate_x0)
+    outline_alpha = 140 if show_outline else 0
     if plate_alpha > 0 or outline_alpha > 0:
-        overlay = Image.new("RGBA", (pw_box, ph_box), (0, 0, 0, 0))
+        overlay = Image.new("RGBA", (plate_w, ph_box), (0, 0, 0, 0))
         o_draw = ImageDraw.Draw(overlay)
         o_draw.rounded_rectangle(
-            (0, 0, pw_box - 1, ph_box - 1),
+            (0, 0, plate_w - 1, ph_box - 1),
             radius=6,
             fill=(20, 18, 30, plate_alpha),
             outline=(0, 0, 0, outline_alpha),
             width=3,
         )
-        canvas.alpha_composite(overlay, (x0, y0))
+        canvas.alpha_composite(overlay, (plate_x0, y0))
 
     cy = (y0 + y1) // 2
     max_icon_h = max(14, (y1 - y0) - 4)
-    eff_icon_size = min(icon_size, max_icon_h)
+    eff_icon_size = icon_size if allow_icon_overflow else min(icon_size, max_icon_h)
 
     # 2. Icon lookup: ranked folder if rank_info is passed, otherwise standard assets icon
     if rank_info is not None:
@@ -864,6 +868,7 @@ def _draw_pill_row(
     pill_h: int = 34,
     icon_size: int = 32,
     gap: int = 6,
+    plate_inset_left: int = 20,
 ) -> None:
     if not pills:
         return
@@ -879,6 +884,9 @@ def _draw_pill_row(
             val,
             icon_size=icon_size,
             rank_info=rank_info,
+            show_outline=False,
+            allow_icon_overflow=True,
+            plate_inset_left=plate_inset_left,
         )
 
 
@@ -1041,16 +1049,16 @@ def render_brawler_grid_portrait_sync(
     row3_y = 128
     row4_y = 168
 
-    _draw_pill_row(canvas, draw, row1_right, rows_x0, pills_x1, row1_y, pill_h=pill_h, icon_size=30, gap=6)
-    _draw_pill_row(canvas, draw, row2_right, rows_x0, pills_x1, row2_y, pill_h=pill_h, icon_size=30, gap=6)
+    _draw_pill_row(canvas, draw, row1_right, rows_x0, pills_x1, row1_y, pill_h=pill_h, icon_size=36, gap=6)
+    _draw_pill_row(canvas, draw, row2_right, rows_x0, pills_x1, row2_y, pill_h=pill_h, icon_size=36, gap=6)
 
     left_pill_x0 = icon_box_x
     left_pill_x1 = rows_x0 - 6
-    _draw_pill_row(canvas, draw, [row3_left], left_pill_x0, left_pill_x1, row3_y, pill_h=pill_h, icon_size=30, gap=0)
-    _draw_pill_row(canvas, draw, row3_right, rows_x0, pills_x1, row3_y, pill_h=pill_h, icon_size=30, gap=6)
+    _draw_pill_row(canvas, draw, [row3_left], left_pill_x0, left_pill_x1, row3_y, pill_h=pill_h, icon_size=36, gap=0)
+    _draw_pill_row(canvas, draw, row3_right, rows_x0, pills_x1, row3_y, pill_h=pill_h, icon_size=36, gap=6)
 
-    _draw_pill_row(canvas, draw, [row4_left], left_pill_x0, left_pill_x1, row4_y, pill_h=pill_h, icon_size=30, gap=0)
-    _draw_pill_row(canvas, draw, row4_right, rows_x0, pills_x1, row4_y, pill_h=pill_h, icon_size=30, gap=6)
+    _draw_pill_row(canvas, draw, [row4_left], left_pill_x0, left_pill_x1, row4_y, pill_h=pill_h, icon_size=36, gap=0)
+    _draw_pill_row(canvas, draw, row4_right, rows_x0, pills_x1, row4_y, pill_h=pill_h, icon_size=36, gap=6)
 
     # 4. 5-column brawler grid
     grid_top = PORTRAIT_TOP_BAR_H

@@ -397,6 +397,7 @@ def _draw_portrait_pill_row(
     pill_h: int = 34,
     icon_size: int = 30,
     gap: int = 6,
+    plate_inset_left: int = 20,
 ) -> None:
     if not pills:
         return
@@ -412,6 +413,9 @@ def _draw_portrait_pill_row(
             val,
             icon_size=icon_size,
             rank_info=rank_info,
+            show_outline=False,
+            allow_icon_overflow=True,
+            plate_inset_left=plate_inset_left,
         )
 
 
@@ -580,16 +584,16 @@ def render_rank_grid_portrait_sync(
     row3_y = 128
     row4_y = 168
 
-    _draw_portrait_pill_row(canvas, draw, row1_right, rows_x0, pills_x1, row1_y, pill_h=pill_h, icon_size=30, gap=6)
-    _draw_portrait_pill_row(canvas, draw, row2_right, rows_x0, pills_x1, row2_y, pill_h=pill_h, icon_size=30, gap=6)
+    _draw_portrait_pill_row(canvas, draw, row1_right, rows_x0, pills_x1, row1_y, pill_h=pill_h, icon_size=36, gap=6)
+    _draw_portrait_pill_row(canvas, draw, row2_right, rows_x0, pills_x1, row2_y, pill_h=pill_h, icon_size=36, gap=6)
 
     left_pill_x0 = icon_box_x
     left_pill_x1 = rows_x0 - 6
-    _draw_portrait_pill_row(canvas, draw, [row3_left], left_pill_x0, left_pill_x1, row3_y, pill_h=pill_h, icon_size=30, gap=0)
-    _draw_portrait_pill_row(canvas, draw, row3_right, rows_x0, pills_x1, row3_y, pill_h=pill_h, icon_size=30, gap=6)
+    _draw_portrait_pill_row(canvas, draw, [row3_left], left_pill_x0, left_pill_x1, row3_y, pill_h=pill_h, icon_size=36, gap=0)
+    _draw_portrait_pill_row(canvas, draw, row3_right, rows_x0, pills_x1, row3_y, pill_h=pill_h, icon_size=36, gap=6)
 
-    _draw_portrait_pill_row(canvas, draw, [row4_left], left_pill_x0, left_pill_x1, row4_y, pill_h=pill_h, icon_size=30, gap=0)
-    _draw_portrait_pill_row(canvas, draw, row4_right, rows_x0, pills_x1, row4_y, pill_h=pill_h, icon_size=30, gap=6)
+    _draw_portrait_pill_row(canvas, draw, [row4_left], left_pill_x0, left_pill_x1, row4_y, pill_h=pill_h, icon_size=36, gap=0)
+    _draw_portrait_pill_row(canvas, draw, row4_right, rows_x0, pills_x1, row4_y, pill_h=pill_h, icon_size=36, gap=6)
 
     # 4. 5-column brawler rank grid
     grid_top = PORTRAIT_TOP_BAR_H
