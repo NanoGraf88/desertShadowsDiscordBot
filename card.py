@@ -382,7 +382,7 @@ def render_sync(p: dict, brawler: Optional[dict], images: dict, bg_choice: Optio
 
     # total prestige badge
     prestige_x = FAME_ICON_POS[0] + FAME_ICON_SIZE + 8
-    prestige_y = FAME_ICON_POS[1] - 3
+    prestige_y = FAME_ICON_POS[1]
     prestige_img = get_icon("prestige", FAME_ICON_SIZE)
     if prestige_img:
         canvas.alpha_composite(prestige_img, (prestige_x, prestige_y))
